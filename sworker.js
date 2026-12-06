@@ -28,7 +28,7 @@ function bufToBase64(buf) {
     return btoa(bin);
 }
 
-function escapeRe(s) { return s.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\function fetchCmd(url, ref, isImage, sendResponse) {"); }
+function escapeRe(s) { return s.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\$&"); }
 
 function fetchCmd(url, ref, isImage, sendResponse) {
     let id = Math.max(0, ...ruleIds) + 1;
@@ -45,8 +45,9 @@ function fetchCmd(url, ref, isImage, sendResponse) {
                 },
                 condition: {
                     initiatorDomains: [ chrome.runtime.id ],
-                    regexFilter: url.length <= 1800 ? "^" + escapeRe(url.split("#")[0]) + "$" : undefined,
-                    urlFilter: url.length > 1800 ? url.split("#")[0] : undefined,
+                    ...(url.length <= 1800
+                        ? { regexFilter: "^" + escapeRe(url.split("#")[0]) + "$" }
+                        : { urlFilter: url.split("#")[0] }),
                     resourceTypes: [ "xmlhttprequest" ]
                 }
             }
