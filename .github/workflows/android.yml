@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -40,6 +42,11 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
 
       - name: Run Android unit tests
         run: gradle testDebugUnitTest
@@ -58,8 +65,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # One rolling developer release: every successful push to android-app
-      # removes the previous developer tag/release and publishes the new APK.
+      # Maintain exactly one rolling developer release. This runs only after
+      # the build and artifact upload have succeeded on android-app.
       - name: Replace rolling developer release
         if: github.event_name == 'push' && github.ref == 'refs/heads/android-app'
         env:
@@ -67,8 +74,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TARGET_SHA: ${{ github.sha }}
         run: |
-          gh release delete developer --yes || true
-          git push origin :refs/tags/developer || true
+          gh release delete developer --cleanup-tag --yes || true
+          git push origin --delete developer || true
           git tag -f developer "$TARGET_SHA"
           git push origin refs/tags/developer --force
           gh release create developer app/build/outputs/apk/debug/app-debug.apk \
