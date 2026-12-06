@@ -42,11 +42,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+
+      - name: Install Android SDK packages
+        run: sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Run Android unit tests
         run: gradle testDebugUnitTest
@@ -65,8 +63,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Maintain exactly one rolling developer release. This runs only after
-      # the build and artifact upload have succeeded on android-app.
+      # Maintain exactly one rolling developer release after a successful build.
       - name: Replace rolling developer release
         if: github.event_name == 'push' && github.ref == 'refs/heads/android-app'
         env:
