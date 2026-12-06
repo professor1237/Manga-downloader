@@ -2,6 +2,18 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+val syncExtractor by tasks.registering(Copy::class) {
+    from(rootProject.layout.projectDirectory) {
+        include("Scripts/*.js", "Styles/*.css", "External/*.js")
+    }
+    into(layout.projectDirectory.dir("src/main/assets/extractor"))
+}
+
 android {
     namespace = "com.professor.mangadownloader"
     compileSdk = 35
@@ -9,12 +21,29 @@ android {
         applicationId = "com.professor.mangadownloader"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1.0"
+    }
+    signingConfigs {
+        val ks = System.getenv("KEYSTORE_PATH")
+        if (ks != null) {
+            create("release") {
+                storeFile = file(ks)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
+tasks.named("preBuild") { dependsOn(syncExtractor) }
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
