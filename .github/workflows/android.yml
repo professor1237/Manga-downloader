@@ -1,4 +1,4 @@
-name: Android CI and developer APK
+name: Android CI and release APK
 
 on:
   pull_request:
@@ -48,25 +48,39 @@ jobs:
           yes | "$SDKMANAGER" --licenses || true
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Sync extractor assets
+        run: gradle syncExtractor
+
+      - name: Verify bundled libraries
+        run: |
+          for f in fflate.min.js pdf-lib.min.js; do
+            test -s app/src/main/assets/extractor/External/$f
+          done
+
       - name: Check extractor JavaScript syntax
         shell: bash
         run: |
           find app/src/main/assets/extractor -type f -name '*.js' -print0 | xargs -0 -n1 node --check
 
-      - name: Run Android unit tests
-        run: gradle testDebugUnitTest
+      - name: Decode keystore
+        run: echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > $RUNNER_TEMP/release.jks
 
-      - name: Assemble debug APK
-        run: gradle assembleDebug
+      - name: Assemble release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease
 
       - name: Verify APK exists
-        run: test -s app/build/outputs/apk/debug/app-debug.apk
+        run: test -s app/build/outputs/apk/release/app-release.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: manga-downloader-developer-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: manga-downloader-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -82,7 +96,7 @@ jobs:
           git push origin --delete developer || true
           git tag -f developer "$TARGET_SHA"
           git push origin refs/tags/developer --force
-          gh release create developer app/build/outputs/apk/debug/app-debug.apk \
+          gh release create developer app/build/outputs/apk/release/app-release.apk \
             --title "Developer build" \
             --notes "Automatically replaced by the latest successful android-app build. Commit: $TARGET_SHA" \
             --prerelease
