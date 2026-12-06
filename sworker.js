@@ -28,8 +28,10 @@ function bufToBase64(buf) {
     return btoa(bin);
 }
 
+function escapeRe(s) { return s.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\function fetchCmd(url, ref, isImage, sendResponse) {"); }
+
 function fetchCmd(url, ref, isImage, sendResponse) {
-    let id = ruleIds.values().reduce((a, b) => Math.max(a, b), 0) + 1;
+    let id = Math.max(0, ...ruleIds) + 1;
     ruleIds.add(id);
 
     function addReferrerRule(id, url, ref) {
@@ -43,7 +45,8 @@ function fetchCmd(url, ref, isImage, sendResponse) {
                 },
                 condition: {
                     initiatorDomains: [ chrome.runtime.id ],
-                    urlFilter: url,
+                    regexFilter: url.length <= 1800 ? "^" + escapeRe(url.split("#")[0]) + "$" : undefined,
+                    urlFilter: url.length > 1800 ? url.split("#")[0] : undefined,
                     resourceTypes: [ "xmlhttprequest" ]
                 }
             }
