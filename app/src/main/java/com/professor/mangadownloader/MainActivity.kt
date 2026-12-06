@@ -32,7 +32,7 @@ class MainActivity : AppCompatActivity() {
     private data class BrowserTab(
         val id: Int,
         val webView: WebView,
-        var url: String = "https://",
+        var url: String = "",
         var host: String? = null,
         var injectedUrl: String? = null,
         var manualHost: String? = null
@@ -83,13 +83,13 @@ class MainActivity : AppCompatActivity() {
         downloadProgress = findViewById(R.id.downloadProgress)
 
         findViewById<Button>(R.id.goButton).setOnClickListener { loadAddress() }
-        findViewById<Button>(R.id.newTabButton).setOnClickListener { addTab("https://") }
+        findViewById<Button>(R.id.newTabButton).setOnClickListener { addTab("") }
         addressBar.setOnEditorActionListener { _, _, _ -> loadAddress(); true }
 
         if (savedInstanceState == null) {
-            addTab("https://")
+            addTab("")
         } else {
-            val urls = savedInstanceState.getStringArrayList("tab_urls") ?: arrayListOf("https://")
+            val urls = savedInstanceState.getStringArrayList("tab_urls") ?: arrayListOf("")
             urls.forEach { addTab(it) }
             val selected = savedInstanceState.getInt("active_tab", 0).coerceIn(0, tabs.lastIndex)
             switchTab(tabs[selected])
@@ -117,8 +117,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeTab(tab: BrowserTab) {
         if (tabs.size <= 1) {
-            tab.webView.loadUrl("https://")
-            tab.url = "https://"
+            tab.webView.loadUrl("about:blank")
+            tab.url = ""
             tab.host = null
             tab.injectedUrl = null
             return
@@ -161,6 +161,12 @@ class MainActivity : AppCompatActivity() {
         web.settings.setSupportMultipleWindows(false)
         web.settings.mediaPlaybackRequiresUserGesture = true
 
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            val sub = assets.open("extractor/Scripts/mangafire_subframe.js")
+                .bufferedReader().use { it.readText() }
+            WebViewCompat.addDocumentStartJavaScript(web, sub, setOf("https://mangafire.to"))
+        }
+
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             val origins = supportedDomains.flatMap { listOf("https://$it", "https://*.$it") }.toSet()
             WebViewCompat.addWebMessageListener(web, "MangaNative", origins,
@@ -198,7 +204,7 @@ class MainActivity : AppCompatActivity() {
                                 ContextCompat.startForegroundService(this@MainActivity, intent)
                                 replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).toString())
                             }
-                            "fetchText", "fetchImage", "saveFile" -> {
+                            "fetchText", "fetchImage", "saveBegin", "saveChunk", "saveEnd", "saveAbort" -> {
                                 // Capture WebView-only values on the UI thread before dispatching work.
                                 val userAgent = view.settings.userAgentString
                                 bridgeExecutor.execute {
@@ -206,10 +212,10 @@ class MainActivity : AppCompatActivity() {
                                         val value = when (req.optString("cmd")) {
                                             "fetchText" -> requestUrl(req.optString("url"), req.optString("referrer"), false, tab.host, userAgent)
                                             "fetchImage" -> requestUrl(req.optString("url"), req.optString("referrer"), true, tab.host, userAgent)
-                                            else -> {
-                                                saveOutputFile(req.optString("base64"), req.optString("name"), req.optString("extension"))
-                                                "saved"
-                                            }
+                                            "saveBegin" -> { saveBegin(req.optString("sid"), req.optString("name"), req.optString("extension")); "ok" }
+                                            "saveChunk" -> { saveChunk(req.optString("sid"), req.optString("base64")); "ok" }
+                                            "saveEnd" -> { saveEnd(req.optString("sid")); "saved" }
+                                            else -> { saveAbort(req.optString("sid")); "aborted" }
                                         }
                                         JSONObject().put("id", id).put("ok", true).put("value", value)
                                     } catch (error: Exception) {
@@ -218,15 +224,17 @@ class MainActivity : AppCompatActivity() {
                                     }
                                     runOnUiThread {
                                         try {
-                                            if (req.optString("cmd") == "saveFile" && result.optBoolean("ok")) {
+                                            if (req.optString("cmd") == "saveEnd" && result.optBoolean("ok")) {
                                                 showDownloadProgress("Saved to Downloads", 100)
                                                 uiHandler.postDelayed({
                                                     if (!isFinishing) {
                                                         downloadStatus.visibility = View.GONE
                                                         downloadProgress.visibility = View.GONE
+                                                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                                                     }
                                                 }, 5000)
                                             } else if (!result.optBoolean("ok")) {
+                                                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                                                 showDownloadProgress("Download failed: " + result.optString("error"), 0)
                                             }
                                             replyProxy.postMessage(result.toString())
@@ -347,7 +355,27 @@ class MainActivity : AppCompatActivity() {
                 web.evaluateJavascript(source, null)
             }
             web.evaluateJavascript(
-                "window.downloadFile=function(body,filename,extension){var blob=body instanceof Blob?body:new Blob([body]);blob.arrayBuffer().then(function(buf){var bytes=new Uint8Array(buf),bin='';for(var i=0;i<bytes.length;i+=0x8000){bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));}return MangaNativeBridge.send('saveFile',{base64:btoa(bin),name:filename,extension:extension});}).catch(function(e){console.error(e);alert('Android save failed: '+e);});};",
+                """
+                window.downloadFile = async function(body, filename, extension) {
+                  const sid = String(Date.now()) + Math.random().toString(36).slice(2);
+                  try {
+                    const blob = body instanceof Blob ? body : new Blob([body]);
+                    const CH = 3 * 1024 * 1024;
+                    await MangaNativeBridge.send('saveBegin', {sid: sid, name: filename, extension: extension});
+                    for (let o = 0; o < blob.size; o += CH) {
+                      const buf = new Uint8Array(await blob.slice(o, o + CH).arrayBuffer());
+                      let bin = '';
+                      for (let i = 0; i < buf.length; i += 0x8000)
+                        bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+                      await MangaNativeBridge.send('saveChunk', {sid: sid, base64: btoa(bin)});
+                    }
+                    await MangaNativeBridge.send('saveEnd', {sid: sid});
+                  } catch (e) {
+                    try { await MangaNativeBridge.send('saveAbort', {sid: sid}); } catch (_) {}
+                    alert('Android save failed: ' + e);
+                  }
+                };
+                """.trimIndent(),
                 null
             )
         } catch (e: Exception) {
@@ -361,6 +389,8 @@ class MainActivity : AppCompatActivity() {
         downloadStatus.text = if (progress in 0..100) "$label — $progress%" else label
         downloadProgress.isIndeterminate = progress !in 0..100
         if (progress in 0..100) downloadProgress.progress = progress
+        if (progress in 0..99) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun validReferer(referer: String, pageHost: String?): Boolean = try {
@@ -372,10 +402,7 @@ class MainActivity : AppCompatActivity() {
         if (host.isBlank() || host == "localhost" || host.endsWith(".localhost") ||
             host.endsWith(".local") || host.endsWith(".internal")) return false
         return try {
-            InetAddress.getAllByName(host).all { address ->
-                !address.isAnyLocalAddress && !address.isLoopbackAddress &&
-                    !address.isLinkLocalAddress && !address.isSiteLocalAddress && !address.isMulticastAddress
-            }
+            InetAddress.getAllByName(host).all { !isPrivateAddress(it) }
         } catch (_: Exception) { false }
     }
 
@@ -430,64 +457,65 @@ class MainActivity : AppCompatActivity() {
         throw IllegalStateException("Unable to complete download request")
     }
 
-    private fun saveOutputFile(base64: String, name: String, extension: String) {
-        // Base64 expands files by roughly 4/3. Keep a strict upper bound so a
-        // single bridge message cannot exhaust the app (or System UI) heap.
-        require(base64.length <= 48 * 1024 * 1024) { "Output file is too large for safe on-device processing (36 MB limit)" }
-        val safeName = name.replace(Regex("[^a-zA-Z0-9._ -]"), "_").take(100).ifBlank { "manga" }
+    private class SaveSession(val uri: Uri, val out: java.io.OutputStream) { var total = 0L }
+    private val saves = java.util.concurrent.ConcurrentHashMap<String, SaveSession>()
+    private val maxOutputBytes = 1024L * 1024 * 1024
+
+    private fun isPrivateAddress(a: InetAddress): Boolean {
+        if (a.isAnyLocalAddress || a.isLoopbackAddress || a.isLinkLocalAddress ||
+            a.isSiteLocalAddress || a.isMulticastAddress) return true
+        val b = a.address
+        if (b.size == 4 && (b[0].toInt() and 0xFF) == 100 && (b[1].toInt() and 0xC0) == 64) return true
+        if (b.size == 16 && (b[0].toInt() and 0xFE) == 0xFC) return true
+        return false
+    }
+
+    private fun saveBegin(sid: String, name: String, extension: String) {
+        require(sid.isNotBlank() && !saves.containsKey(sid)) { "Bad save session" }
         val ext = extension.lowercase()
         require(ext == "pdf" || ext == "zip") { "Unsupported output format" }
-        val mime = if (ext == "pdf") "application/pdf" else "application/zip"
+        val safeName = name.replace(Regex("[^a-zA-Z0-9._ -]"), "_").take(100).ifBlank { "manga" }
         val values = android.content.ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, "$safeName.$ext")
-            put(MediaStore.Downloads.MIME_TYPE, mime)
+            put(MediaStore.Downloads.MIME_TYPE, if (ext == "pdf") "application/pdf" else "application/zip")
             put(MediaStore.Downloads.RELATIVE_PATH, "Download/Manga Downloader")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.Downloads.IS_PENDING, 1)
+            put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw IllegalStateException("Unable to create output file")
-        try {
-            // Feed the existing Base64 String directly to the decoder. Converting
-            // it to a second byte[] would add another large allocation at save time.
-            val asciiSource = object : java.io.InputStream() {
-                private var index = 0
-                override fun read(): Int =
-                    if (index >= base64.length) -1 else base64[index++].code
-                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-                    if (length == 0) return 0
-                    if (index >= base64.length) return -1
-                    val count = minOf(length, base64.length - index)
-                    for (i in 0 until count) buffer[offset + i] = base64[index++].code.toByte()
-                    return count
-                }
-            }
-            val input = android.util.Base64InputStream(asciiSource, Base64.DEFAULT)
-            var total = 0L
-            contentResolver.openOutputStream(uri)?.use { output ->
-                input.use { source ->
-                    val buffer = ByteArray(32 * 1024)
-                    while (true) {
-                        val count = source.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        require(total <= 36L * 1024 * 1024) { "Output file exceeds the 36 MB safety limit" }
-                        output.write(buffer, 0, count)
-                    }
-                }
-            } ?: throw IllegalStateException("Unable to write output file")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val completed = android.content.ContentValues().apply {
-                    put(MediaStore.Downloads.IS_PENDING, 0)
-                }
-                contentResolver.update(uri, completed, null, null)
-            }
-            runOnUiThread {
-                Toast.makeText(this, "Saved: $safeName.$ext", Toast.LENGTH_SHORT).show()
-                startService(Intent(this, DownloadService::class.java).apply { action = DownloadService.ACTION_FINISH })
-            }
-        } catch (error: Exception) {
+        val out = contentResolver.openOutputStream(uri) ?: run {
             contentResolver.delete(uri, null, null)
-            throw error
+            throw IllegalStateException("Unable to write output file")
+        }
+        saves[sid] = SaveSession(uri, out)
+    }
+
+    private fun saveChunk(sid: String, b64: String) {
+        val s = saves[sid] ?: throw IllegalStateException("Unknown save session")
+        try {
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            s.total += bytes.size
+            require(s.total <= maxOutputBytes) { "Output file exceeds the 1 GB limit" }
+            s.out.write(bytes)
+        } catch (e: Exception) { saveAbort(sid); throw e }
+    }
+
+    private fun saveEnd(sid: String) {
+        val s = saves.remove(sid) ?: throw IllegalStateException("Unknown save session")
+        s.out.close()
+        contentResolver.update(s.uri, android.content.ContentValues().apply {
+            put(MediaStore.Downloads.IS_PENDING, 0)
+        }, null, null)
+        runOnUiThread {
+            Toast.makeText(this, "Saved to Downloads/Manga Downloader", Toast.LENGTH_SHORT).show()
+            startService(Intent(this, DownloadService::class.java).apply { action = DownloadService.ACTION_FINISH })
+        }
+    }
+
+    private fun saveAbort(sid: String) {
+        saves.remove(sid)?.let {
+            try { it.out.close() } catch (_: Exception) {}
+            contentResolver.delete(it.uri, null, null)
         }
     }
 
@@ -506,6 +534,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        saves.keys.toList().forEach { saveAbort(it) }
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         bridgeExecutor.shutdownNow()
         tabs.forEach { it.webView.stopLoading(); it.webView.destroy() }
         tabs.clear()
