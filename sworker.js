@@ -28,7 +28,7 @@ function bufToBase64(buf) {
     return btoa(bin);
 }
 
-function escapeRe(s) { return s.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\$&"); }
+function escapeRe(s) { const special = "\\^$.*+?()[]{}|"; return Array.from(s, c => special.includes(c) ? "\\" + c : c).join(""); }
 
 function fetchCmd(url, ref, isImage, sendResponse) {
     let id = Math.max(0, ...ruleIds) + 1;
