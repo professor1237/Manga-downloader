@@ -26,6 +26,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var browser: WebView
     private lateinit var addressBar: EditText
     private var injectedUrl: String? = null
+    @Volatile private var currentPageHost: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,9 +46,13 @@ class MainActivity : AppCompatActivity() {
         browser.webChromeClient = WebChromeClient()
         browser.addJavascriptInterface(ExtractorBridge(), "MangaNative")
         browser.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                injectedUrl = null
+                currentPageHost = try { URL(url).host.lowercase() } catch (_: Exception) { null }
+            }
             override fun onPageFinished(view: WebView, url: String) {
                 addressBar.setText(url)
-                if (url != injectedUrl && (url.startsWith("https://") || url.startsWith("http://"))) {
+                if (isSupportedHost(currentPageHost) && url != injectedUrl) {
                     injectedUrl = url
                     injectExtractor()
                 }
@@ -57,6 +62,26 @@ class MainActivity : AppCompatActivity() {
         addressBar.setText("https://")
         if (savedInstanceState == null) browser.loadUrl("https://") else browser.restoreState(savedInstanceState)
     }
+
+    private fun isSupportedHost(host: String?): Boolean {
+        if (host.isNullOrBlank()) return false
+        val domains = listOf(
+            "mangakiss.org", "toonily.com", "toongod.org", "manhuaplus.com", "manhuaus.com",
+            "mangakakalot.gg", "manganato.gg", "kiryuu.org", "webtoons.com", "mangatown.com",
+            "klz9.com", "fanfox.net", "weebcentral.com", "mangaball.net", "mangabuddy.com",
+            "mangak.io", "mangago.me", "mangafire.to", "readsnk.com", "readbleachmanga.com",
+            "readblackclover.com", "dbsmanga.com", "readonepiece.com", "readhaikyuu.com",
+            "readmha.com", "readjujutsukaisen.com", "readchainsawman.com", "demonslayermanga.com",
+            "readdrstone.com", "readnaruto.com", "tokyoghoulre.com", "readfairytail.com",
+            "readkingdom.com", "readkaguyasama.com", "readsololeveling.org", "readneverland.com",
+            "readvinlandsaga.com", "read7deadlysins.com", "readhxh.com", "readkagurabachimanga.com",
+            "readichithewitch.com", "bluelockread.com", "readjojos.com", "readsakadays.com",
+            "readtokyorevengers.net", "mangabolt.com", "readopm.com", "readberserk.com"
+        )
+        return domains.any { host == it || host.endsWith(".$it") }
+    }
+
+    private fun isTrustedExtractorContext(): Boolean = isSupportedHost(currentPageHost)
 
     private fun loadAddress() {
         var url = addressBar.text.toString().trim()
@@ -106,11 +131,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class ExtractorBridge {
-        @JavascriptInterface fun fetchText(url: String, referer: String): String = request(url, referer, false)
-        @JavascriptInterface fun fetchImage(url: String, referer: String): String = request(url, referer, true)
+        @JavascriptInterface fun startDownload(title: String) {
+            if (!isTrustedExtractorContext()) return
+            val intent = Intent(this@MainActivity, DownloadService::class.java).apply {
+                action = DownloadService.ACTION_START
+                putExtra(DownloadService.EXTRA_TITLE, title)
+            }
+            ContextCompat.startForegroundService(this@MainActivity, intent)
+        }
+
+        @JavascriptInterface fun reportProgress(progress: Int) {
+            if (!isTrustedExtractorContext()) return
+            val intent = Intent(this@MainActivity, DownloadService::class.java).apply {
+                action = DownloadService.ACTION_PROGRESS
+                putExtra(DownloadService.EXTRA_PROGRESS, progress)
+            }
+            startService(intent)
+        }
+
+        @JavascriptInterface fun fetchText(url: String, referer: String): String {
+            if (!isTrustedExtractorContext() || !validReferer(referer)) throw SecurityException("Extractor request is not allowed on this website")
+            return request(url, referer, false)
+        }
+
+        @JavascriptInterface fun fetchImage(url: String, referer: String): String {
+            if (!isTrustedExtractorContext() || !validReferer(referer)) throw SecurityException("Extractor request is not allowed on this website")
+            return request(url, referer, true)
+        }
+
+        private fun validReferer(referer: String): Boolean = try {
+            URL(referer).host.equals(currentPageHost, ignoreCase = true)
+        } catch (_: Exception) { false }
 
         private fun request(url: String, referer: String, binary: Boolean): String {
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            val parsed = URL(url)
+            require(parsed.protocol == "https" || parsed.protocol == "http") { "Unsupported download URL" }
+            val connection = (parsed.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = true
                 connectTimeout = 20000
                 readTimeout = 30000
@@ -132,14 +188,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface fun saveFile(base64: String, name: String, extension: String) {
+            if (!isTrustedExtractorContext()) return
             try {
                 val safeName = name.replace(Regex("[^a-zA-Z0-9._ -]"), "_").take(100).ifBlank { "manga" }
                 val ext = extension.lowercase()
+                require(ext == "pdf" || ext == "zip") { "Unsupported output format" }
                 val mime = if (ext == "pdf") "application/pdf" else "application/zip"
                 val values = android.content.ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, "$safeName.$ext")
                     put(MediaStore.Downloads.MIME_TYPE, mime)
-                    if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Downloads.RELATIVE_PATH, "Download/Manga Downloader")
+                    put(MediaStore.Downloads.RELATIVE_PATH, "Download/Manga Downloader")
                 }
                 val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                     ?: throw IllegalStateException("Unable to create output file")
