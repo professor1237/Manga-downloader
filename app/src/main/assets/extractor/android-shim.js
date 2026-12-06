@@ -10,6 +10,8 @@
       if(msg.ok)task.resolve(msg.value);else task.reject(new Error(msg.error||"Native request failed"));
     }
   };
+  // WebMessageListener replies arrive as message events on its injected object.
+  window.MangaNative.onmessage=function(event){bridge.receive(event.data);};
   window.MangaNativeBridge=bridge;
   const storage={get:function(d){return Promise.resolve(Object.assign({},d||{}));},set:function(){return Promise.resolve();},remove:function(){return Promise.resolve();},onChanged:{addListener:function(fn){listeners.push(fn);}}};
   const runtime={sendMessage:function(m){
