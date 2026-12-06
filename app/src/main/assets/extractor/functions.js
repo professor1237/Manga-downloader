@@ -525,7 +525,7 @@ async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,p
     }
     // execute functions
     let count = 0;
-    while (funQueue.length > 0 && count < 5) {
+    while (funQueue.length > 0 && count < 1) {
         (funQueue.shift())();
         count++;  
     }
@@ -596,7 +596,7 @@ async function batchCreateMergedPdf(pdfButtonBatch,zipButtonBatch,chapterList,pr
     // Keeping 30+ chapters in ONE pdf-lib document can exhaust the tab's
     // memory when saving. So the output is split into several PDFs whenever
     // a part has collected about PART_LIMIT bytes of images.
-    const PART_LIMIT = 300 * 1024 * 1024;
+    const PART_LIMIT = 32 * 1024 * 1024; // Bound merged PDF memory on Android.
     let pdfDoc = await PDFDocument.create();
     let stacker = createPdfStacker(pdfDoc);
     let partBytes = 0;
@@ -676,18 +676,15 @@ async function batchCreateMergedPdf(pdfButtonBatch,zipButtonBatch,chapterList,pr
 
                 let image;
                 try {
-                    image = await pdfDoc.embedJpg(imageBytes);
+                    const pdfImageBytes = await imageToPdfJpeg(imageBytes);
+                    image = await pdfDoc.embedJpg(pdfImageBytes);
                 } catch(error) {
-                    try {
-                        image = await pdfDoc.embedPng(imageBytes);
-                    } catch(error) {
-                        console.log("Merged PDF embed error: "+error);
-                        progressBar.failedChapters.push(chapter.value.trim());
-                        chapterFailed = true;
-                        break;
-                    }
+                    console.log("Merged PDF embed error: "+error);
+                    progressBar.failedChapters.push(chapter.value.trim());
+                    chapterFailed = true;
+                    break;
                 }
-
+                imageBytes = null;
                 stacker.add(image);
             }
 
@@ -769,17 +766,15 @@ async function createPdf(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
         // Embed the image bytes
         let image;
         try {
-            image = await pdfDoc.embedJpg(imageBytes);
+            const pdfImageBytes = await imageToPdfJpeg(imageBytes);
+            image = await pdfDoc.embedJpg(pdfImageBytes);
         } catch (error) {
-            try {
-                image = await pdfDoc.embedPng(imageBytes);
-            } catch (error) {
-                console.log("Batch embed error: " + error);
-                progressBar.failedChapters.push(chapter.value.trim());
-                errorHappened = true;
-                break;
-            }
+            console.log("Batch embed error: " + error);
+            progressBar.failedChapters.push(chapter.value.trim());
+            errorHappened = true;
+            break;
         }
+        imageBytes = null;
         // Stack the image onto the continuous page
         stacker.add(image);
     }
