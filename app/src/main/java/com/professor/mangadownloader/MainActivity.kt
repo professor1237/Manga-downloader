@@ -137,16 +137,24 @@ class MainActivity : AppCompatActivity() {
         tabsContainer.removeAllViews()
         tabs.forEach { tab ->
             val label = tab.host?.removePrefix("www.") ?: "New tab"
-            val button = Button(this).apply {
-                text = (if (tab === activeTab) "● " else "") + label.take(17) + "  ×"
+            val group = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val select = Button(this).apply {
+                text = (if (tab === activeTab) "● " else "") + label.take(16)
                 isAllCaps = false
                 textSize = 12f
                 setOnClickListener { switchTab(tab) }
-                setOnLongClickListener { closeTab(tab); true }
             }
-            tabsContainer.addView(button, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
+            val close = Button(this).apply {
+                text = "×"
+                isAllCaps = false
+                textSize = 12f
+                minWidth = 32
+                setPadding(2, 0, 2, 0)
+                setOnClickListener { closeTab(tab) }
+            }
+            group.addView(select, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            group.addView(close, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            tabsContainer.addView(group, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
 
@@ -316,7 +324,7 @@ class MainActivity : AppCompatActivity() {
         if (url.isBlank()) return
         if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://$url"
         val parsed = try { Uri.parse(url) } catch (_: Exception) { return }
-        if (parsed.scheme !in listOf("http", "https") || parsed.host.isNullOrBlank()) {
+        if ((parsed.scheme != "http" && parsed.scheme != "https") || parsed.host.isNullOrBlank()) {
             Toast.makeText(this, "Enter a valid website address", Toast.LENGTH_SHORT).show()
             return
         }
@@ -347,7 +355,8 @@ class MainActivity : AppCompatActivity() {
                 web.evaluateJavascript(source, null)
             }
             web.evaluateJavascript(
-                "window.downloadFile=function(body,filename,extension){var blob=body instanceof Blob?body:new Blob([body]);blob.arrayBuffer().then(function(buf){var bytes=new Uint8Array(buf),bin='';for(var i=0;i<bytes.length;i+=0x8000){bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));}return MangaNativeBridge.send('saveFile',{base64:btoa(bin),name:filename,extension:extension});}).catch(function(e){console.error(e);alert('Android save failed: '+e);});};",
+                "window.downloadFile=function(body,filename,extension){var blob=body instanceof Blob?body:new Blob([body]);blob.arrayBuffer().then(function(buf){var bytes=new Uint8Array(buf),bin='';for(var i=0;i<bytes.length;i+=0x8000){bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));}return MangaNativeBridge.send('saveFile',{base64:btoa(bin),name:filename,extension:extension});}).catch(function(e){console.error(e);alert('Android save failed: '+e);});};" +
+                "document.addEventListener('click',function(e){var b=e.target.closest('button');if(b&&/(pdf|zip|download)/i.test(b.textContent||'')){MangaNativeBridge.send('startDownload',{title:(b.textContent||'Manga download').trim()});}},true);",
                 null
             )
         } catch (e: Exception) {
