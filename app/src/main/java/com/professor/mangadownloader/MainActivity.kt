@@ -408,7 +408,7 @@ class MainActivity : AppCompatActivity() {
                     continue
                 }
                 if (code !in 200..299) throw IllegalStateException("HTTP $code while fetching manga content")
-                val maxBytes = if (binary) 45 * 1024 * 1024 else 8 * 1024 * 1024
+                val maxBytes = if (binary) 16 * 1024 * 1024 else 8 * 1024 * 1024
                 val bytes = connection.inputStream.use { input ->
                     val output = ByteArrayOutputStream()
                     val buffer = ByteArray(8192)
@@ -431,22 +431,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveOutputFile(base64: String, name: String, extension: String) {
-        require(base64.length <= 65 * 1024 * 1024) { "Output file exceeds the safety size limit" }
+        // Base64 expands files by roughly 4/3. Keep a strict upper bound so a
+        // single bridge message cannot exhaust the app (or System UI) heap.
+        require(base64.length <= 48 * 1024 * 1024) { "Output file is too large for safe on-device processing (36 MB limit)" }
         val safeName = name.replace(Regex("[^a-zA-Z0-9._ -]"), "_").take(100).ifBlank { "manga" }
         val ext = extension.lowercase()
         require(ext == "pdf" || ext == "zip") { "Unsupported output format" }
-        val data = Base64.decode(base64, Base64.DEFAULT)
         val mime = if (ext == "pdf") "application/pdf" else "application/zip"
         val values = android.content.ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, "$safeName.$ext")
             put(MediaStore.Downloads.MIME_TYPE, mime)
             put(MediaStore.Downloads.RELATIVE_PATH, "Download/Manga Downloader")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw IllegalStateException("Unable to create output file")
         try {
-            contentResolver.openOutputStream(uri)?.use { it.write(data) }
-                ?: throw IllegalStateException("Unable to write output file")
+            val encoded = base64.toByteArray(Charsets.US_ASCII)
+            val input = android.util.Base64InputStream(
+                java.io.ByteArrayInputStream(encoded), Base64.DEFAULT
+            )
+            var total = 0L
+            contentResolver.openOutputStream(uri)?.use { output ->
+                input.use { source ->
+                    val buffer = ByteArray(32 * 1024)
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 36L * 1024 * 1024) { "Output file exceeds the 36 MB safety limit" }
+                        output.write(buffer, 0, count)
+                    }
+                }
+            } ?: throw IllegalStateException("Unable to write output file")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val completed = android.content.ContentValues().apply {
+                    put(MediaStore.Downloads.IS_PENDING, 0)
+                }
+                contentResolver.update(uri, completed, null, null)
+            }
             runOnUiThread {
                 Toast.makeText(this, "Saved: $safeName.$ext", Toast.LENGTH_SHORT).show()
                 startService(Intent(this, DownloadService::class.java).apply { action = DownloadService.ACTION_FINISH })
