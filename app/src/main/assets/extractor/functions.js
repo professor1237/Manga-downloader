@@ -287,9 +287,13 @@ function createPdfStacker(pdfDoc) {
     return { add: add, flush: flush };
 }
 const imagePrefetchCache = new Map();
-const PREFETCH_PARALLEL = 2; // Keep at most two full-resolution pages in flight on mobile.
+// Four concurrent requests keep the network busy. A rolling eight-page window
+// bounds retained image bytes without serializing downloads or prefetching a
+// whole chapter into WebView memory.
+const PREFETCH_PARALLEL = 4;
+const PREFETCH_WINDOW = 8;
+let activePrefetchWindow = null;
 // progress bar follows images as they FINISH downloading (any order);
-// the output files are still built strictly in page order afterwards.
 function makeFetchProgress(progressBar) {
     return () => {
         progressBar.fetchedNum = (progressBar.fetchedNum || 0) + 1;
@@ -306,67 +310,77 @@ function makeFetchProgress(progressBar) {
     };
 }
 function prefetchImages(urls, ref, onDone) {
+    if (activePrefetchWindow) activePrefetchWindow.cancelled = true;
+    const state = { consumed: 0, cancelled: false };
+    activePrefetchWindow = state;
     const queue = [];
     for (let raw of urls) {
-        let u = raw.trim().replace("http://", "https://");
-        if (imagePrefetchCache.has(u)) {
-            continue;
-        }
+        const u = raw.trim().replace(/^http:/i, "https:");
+        if (imagePrefetchCache.has(u)) continue;
         let deferred = {};
         deferred.promise = new Promise((resolve, reject) => {
             deferred.resolve = resolve;
             deferred.reject = reject;
         });
-        deferred.promise.catch(() => {}); // avoid unhandled rejection warnings
+        deferred.promise.catch(() => {});
         imagePrefetchCache.set(u, deferred.promise);
         queue.push([u, deferred]);
     }
     let next = 0;
     async function worker() {
-        while (next < queue.length) {
+        while (!state.cancelled && next < queue.length) {
+            // Never get more than eight pages ahead of the ordered consumer.
+            if (next >= Math.min(queue.length, state.consumed + PREFETCH_WINDOW)) {
+                await new Promise(resolve => setTimeout(resolve, 25));
+                continue;
+            }
             const [u, deferred] = queue[next++];
             let lastErr = null;
             let bytes = null;
-            // up to 4 attempts so a slow/flaky image is not lost
-            for (let attempt = 0; attempt < 4 && bytes === null; attempt++) {
+            for (let attempt = 0; attempt < 4 && bytes === null && !state.cancelled; attempt++) {
                 try {
-                    // Native requests already have connect/read timeouts. Avoid Promise.race
-                    // here: timing out without aborting the underlying request leaks work
-                    // and can multiply concurrent requests on memory-constrained phones.
                     const got = await rateLimitWrapper(fetchImageNoRateLimit, u, ref);
-                    if (!got || got.length === 0) {
-                        throw "empty image";
-                    }
+                    if (!got || got.length === 0) throw new Error("Empty image response");
                     bytes = got;
                 } catch (e) {
                     lastErr = e;
-                    if (e === "PERMISSION_FAILURE" || e === "PERMISSION_OK") {
-                        break; // user already saw the permission dialog, do not spam it
-                    }
-                    await new Promise(r => setTimeout(r, 700 * (attempt + 1)));
+                    if (e === "PERMISSION_FAILURE" || e === "PERMISSION_OK") break;
+                    if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 700 * (attempt + 1)));
                 }
             }
-            if (bytes !== null) {
+            if (state.cancelled) {
+                imagePrefetchCache.delete(u);
+                deferred.reject(new Error("Image prefetch cancelled"));
+            } else if (bytes !== null) {
                 deferred.resolve(bytes);
                 if (onDone) {
                     try { onDone(); } catch (e) { console.log(e); }
                 }
             } else {
-                deferred.reject(lastErr);
+                deferred.reject(lastErr || new Error("Image download failed"));
             }
         }
     }
-    for (let k = 0; k < PREFETCH_PARALLEL; k++) {
-        worker();
-    }
+    for (let k = 0; k < PREFETCH_PARALLEL; k++) worker();
 }
 async function fetchImage(url, ref) {
-    if (imagePrefetchCache.has(url)) {
-        const p = imagePrefetchCache.get(url);
-        imagePrefetchCache.delete(url);
+    const normalized = url.trim().replace(/^http:/i, "https:");
+    if (imagePrefetchCache.has(normalized)) {
+        const p = imagePrefetchCache.get(normalized);
+        imagePrefetchCache.delete(normalized);
+        if (activePrefetchWindow) activePrefetchWindow.consumed++;
         return p;
     }
-    return rateLimitWrapper(fetchImageNoRateLimit, url, ref);
+    return rateLimitWrapper(fetchImageNoRateLimit, normalized, ref);
+}
+function clearPrefetchImages(urls) {
+    if (activePrefetchWindow) {
+        activePrefetchWindow.cancelled = true;
+        activePrefetchWindow = null;
+    }
+    for (const raw of urls || []) {
+        imagePrefetchCache.delete(raw.trim().replace(/^http:/i, "https:"));
+    }
 }
 // make pdf/zip from images stored in a button
 async function embedImages(pdfButton, zipButton, type, half = false) {
