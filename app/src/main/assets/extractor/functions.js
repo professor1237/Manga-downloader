@@ -73,6 +73,31 @@ function imageToJpeg(imageBytes) {
         canvas.getContext("2d").drawImage(image, 0, 0)
     });
 }
+// PDF output can retain every embedded image until serialization. Downscale each
+// page before embedding so a modest chapter cannot exhaust Android WebView memory.
+// ZIP output deliberately keeps the original image bytes.
+async function imageToPdfJpeg(imageBytes, maxDimension = 1800) {
+    const bitmap = await createImageBitmap(new Blob([imageBytes]));
+    try {
+        const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+        const width = Math.max(1, Math.round(bitmap.width * scale));
+        const height = Math.max(1, Math.round(bitmap.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d", { alpha: false });
+        if (!context) throw new Error("Unable to create PDF image canvas");
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, width, height);
+        context.drawImage(bitmap, 0, 0, width, height);
+        const blob = await new Promise((resolve, reject) =>
+            canvas.toBlob(value => value ? resolve(value) : reject(new Error("PDF image compression failed")), "image/jpeg", 0.82)
+        );
+        return new Uint8Array(await blob.arrayBuffer());
+    } finally {
+        bitmap.close();
+    }
+}
 // Function wrapping code.
 // fn - reference to function.
 // context - what you want "this" to be.
@@ -262,7 +287,7 @@ function createPdfStacker(pdfDoc) {
     return { add: add, flush: flush };
 }
 const imagePrefetchCache = new Map();
-const PREFETCH_PARALLEL = 10;
+const PREFETCH_PARALLEL = 2; // Keep at most two full-resolution pages in flight on mobile.
 // progress bar follows images as they FINISH downloading (any order);
 // the output files are still built strictly in page order afterwards.
 function makeFetchProgress(progressBar) {
@@ -305,10 +330,10 @@ function prefetchImages(urls, ref, onDone) {
             // up to 4 attempts so a slow/flaky image is not lost
             for (let attempt = 0; attempt < 4 && bytes === null; attempt++) {
                 try {
-                    const got = await Promise.race([
-                        rateLimitWrapper(fetchImageNoRateLimit, u, ref),
-                        new Promise((_, rej) => setTimeout(() => rej("timeout"), 60000))
-                    ]);
+                    // Native requests already have connect/read timeouts. Avoid Promise.race
+                    // here: timing out without aborting the underlying request leaks work
+                    // and can multiply concurrent requests on memory-constrained phones.
+                    const got = await rateLimitWrapper(fetchImageNoRateLimit, u, ref);
                     if (!got || got.length === 0) {
                         throw "empty image";
                     }
@@ -344,73 +369,56 @@ async function fetchImage(url, ref) {
     return rateLimitWrapper(fetchImageNoRateLimit, url, ref);
 }
 // make pdf/zip from images stored in a button
-async function embedImages(pdfButton,zipButton,type,half=false){
-    // check if currently downloading
-    if(!half && pdfButton.down){
-        pdfButton.disabled = "true";
-        zipButton.disabled = "true";
-        return;
-    }
+async function embedImages(pdfButton, zipButton, type, half = false) {
+    if (!half && pdfButton.down) return;
     pdfButton.down = true;
     zipButton.down = true;
-    // check if the user already downloaded this chapter
-    if(type === 1 && pdfButton.pdf){
-        downloadFile(pdfButton.pdf,pdfButton.title.trim(),"pdf");
-        downloadFinished(pdfButton,zipButton);
+    if (type === 1 && pdfButton.pdf) {
+        downloadFile(pdfButton.pdf, pdfButton.title.trim(), "pdf");
+        downloadFinished(pdfButton, zipButton);
         return;
     }
-    if(type === 2 && zipButton.zip){
-        downloadFile(zipButton.zip,zipButton.title.trim(),"zip");
-        downloadFinished(pdfButton,zipButton);
+    if (type === 2 && zipButton.zip) {
+        downloadFile(zipButton.zip, zipButton.title.trim(), "zip");
+        downloadFinished(pdfButton, zipButton);
         return;
     }
-    pdfButton.disabled = "true";
-    zipButton.disabled = "true";
-    let button;
-    if(type === 1){
-        button = pdfButton;
-    }
-    if(type === 2){
-        button = zipButton;
-    }
-    let pagesNum = button.imgs.length;
-    // check if button has images
-    if(pagesNum === 0 ){
+    pdfButton.disabled = true;
+    zipButton.disabled = true;
+    const button = type === 1 ? pdfButton : zipButton;
+    const pagesNum = button.imgs.length;
+    if (!pagesNum) {
         button.textContent = "no Images";
-        alert("check if ("+button.title.trim()+") has images.\n"
-                +"-if there are images.(reload this page)\n"
-                +"-if no images.(image are not include them)");
-        downloadFinished(pdfButton,zipButton);
+        alert("No images were found for " + button.title.trim());
+        downloadFinished(pdfButton, zipButton);
         return;
     }
-    // Create a new PDFDocument
-    let pdfDoc = await PDFDocument.create();
-    let stacker = createPdfStacker(pdfDoc);
-    // Create new zip file
-    let zip;
-    let zipChunks = [];
-    let zipPromise = new Promise((resolve, reject) => {
-        zip = new fflate.Zip((err, data, final) => {
-            if (err) {
-                reject(err);
-            } else {
-                zipChunks.push(data);
-                if (final) {
-                    resolve(new Blob(zipChunks));
+
+    // Build only the format requested. The previous implementation built both
+    // a full PDF and a ZIP even when the user asked for just one of them.
+    const pdfDoc = type === 1 ? await PDFDocument.create() : null;
+    const stacker = pdfDoc ? createPdfStacker(pdfDoc) : null;
+    let zip = null;
+    const zipChunks = [];
+    let zipPromise = null;
+    if (type === 2) {
+        zipPromise = new Promise((resolve, reject) => {
+            zip = new fflate.Zip((err, data, final) => {
+                if (err) reject(err);
+                else {
+                    zipChunks.push(data);
+                    if (final) resolve(new Blob(zipChunks, { type: "application/zip" }));
                 }
-            }
+            });
         });
-    });
-    // create a folder inside the zip file
-    let folder = button.title.trim() + "/";
-    let percentage = "";
-    // get referrer link to bypass anti hot-linking
-    let referrerLink = pdfButton.referrerLink;
+    }
+    const folder = button.title.trim() + "/";
+    const referrerLink = pdfButton.referrerLink;
     let fetchedCount = 0;
     prefetchImages(button.imgs, referrerLink, () => {
         fetchedCount++;
-        const pct = half === true ? ((fetchedCount * 50) / pagesNum) + 50 : (fetchedCount * 100) / pagesNum;
-        button.textContent = parseInt(pct) + "%";
+        const pct = half ? (fetchedCount * 50 / pagesNum) + 50 : fetchedCount * 100 / pagesNum;
+        button.textContent = parseInt(pct, 10) + "%";
         if (window.MangaNativeBridge) {
             window.MangaNativeBridge.send("reportProgress", {
                 progress: Math.min(99, Math.round(pct)),
@@ -418,103 +426,55 @@ async function embedImages(pdfButton,zipButton,type,half=false){
             });
         }
     });
-    for(let i=1;i<=pagesNum;i++){
-        // changing button text to visualize process
-        //get image url from links stored in button
-        let imgUrl = button.imgs[i-1].trim();
-        imgUrl = imgUrl.replace("http://","https://");
-        // Fetch image bytes
-        let imageBytes;
-        try {
-            imageBytes = await fetchImage(imgUrl, referrerLink);
-        } catch (e) {
-            console.log("Fetch image error: "+e);
-            alert("(Manga Downloader) Can't fetch image.\n"+imgUrl);
-            downloadFinished(pdfButton,zipButton);
-            return;
-        }
-        // invoke site-specific transform, if any
-        if (button.imgs.xform) {
-            try {
-                imageBytes = await button.imgs.xform(imgUrl, imageBytes);
-            } catch (error) {
-                alert("(Manga Downloader) Couldn't transform Image: " + error);
-                downloadFinished(pdfButton,zipButton);
-                return;
+
+    try {
+        for (let i = 1; i <= pagesNum; i++) {
+            let imgUrl = button.imgs[i - 1].trim().replace(/^http:/i, "https:");
+            let imageBytes = await fetchImage(imgUrl, referrerLink);
+            if (button.imgs.xform) imageBytes = await button.imgs.xform(imgUrl, imageBytes);
+            if (!isJPEG(imageBytes) && !isPNG(imageBytes)) imageBytes = await imageToJpeg(imageBytes);
+
+            if (type === 2) {
+                const digits = String(pagesNum).length;
+                const num = String(i).padStart(digits, "0");
+                const ext = isPNG(imageBytes) ? ".png" : ".jpg";
+                const entry = new fflate.ZipPassThrough(folder + num + ext);
+                zip.add(entry);
+                entry.push(imageBytes, true);
+            } else {
+                // Only one decoded page is held for PDF conversion at a time.
+                const pdfBytes = await imageToPdfJpeg(imageBytes);
+                const embedded = await pdfDoc.embedJpg(pdfBytes);
+                stacker.add(embedded);
             }
+            imageBytes = null;
         }
-        // find image type, if not a jpeg or png convert it
-        let imageType = ".jpg";
-        if(isJPEG(imageBytes)){
-            imageType = ".jpg";
+
+        if (type === 1) {
+            stacker.flush();
+            const pdfBytes = await pdfDoc.save({ useObjectStreams: true });
+            pdfButton.pdf = pdfBytes;
+            await downloadFile(pdfBytes, button.title.trim(), "pdf");
+        } else {
+            zip.end();
+            const content = await zipPromise;
+            zipButton.zip = content;
+            await downloadFile(content, button.title.trim(), "zip");
         }
-        else if(isPNG(imageBytes)){
-            imageType = ".png";
+        button.textContent = "Saved";
+    } catch (error) {
+        console.error("Manga download failed", error);
+        alert("Download failed: " + (error && error.message ? error.message : error));
+        if (type === 2 && zip) {
+            try { zip.terminate(); } catch (_) { }
         }
-        else{
-            // the image is not jpg or png
-            // convert image to jpg
-            try {
-                imageBytes = await imageToJpeg(imageBytes);
-            } catch (error) {
-                alert("(Manga Downloader) Couldn't convert Image.\n"+imgUrl);
-                downloadFinished(pdfButton,zipButton);
-                return;
-            }
+    } finally {
+        // Drop chapter prefetch entries and references after success or failure.
+        for (const raw of button.imgs) {
+            if (typeof raw === "string") imagePrefetchCache.delete(raw.trim().replace(/^http:/i, "https:"));
         }
-        // add image to folder with leading zeros
-        let size = pagesNum.toString().length;
-        let num = i.toString();
-        while (num.length < (size || 2)) {
-            num = "0" + num;
-        }
-        let zipFile = new fflate.ZipPassThrough(folder + num + imageType);
-        zip.add(zipFile);
-        zipFile.push(imageBytes, true);
-        // Embed the image bytes
-        let image;
-        try {
-            image = await pdfDoc.embedJpg(imageBytes);
-        } catch (error) {
-            try {
-                image = await pdfDoc.embedPng(imageBytes);
-            } catch (error) {
-                alert("Try this:\n"
-                        +"\t-Try to reload the page.\n"
-                        +"\t-check if all images loads (some images url can be broken)\n"
-                        +"\t-load the chapter in new tab (wait for the images to load).\n"
-                        +"\t-try change the server(if exist)\n"
-                        +"(Manga Downloader)");
-                        downloadFinished(pdfButton,zipButton);
-                return;
-            }
-        }
-        // Stack the image onto the continuous page
-        stacker.add(image);
+        downloadFinished(pdfButton, zipButton);
     }
-    stacker.flush();
-    // Serialize the PDFDocument to bytes (a Uint8Array)
-    let pdfBytes = await pdfDoc.save();
-    // store pdf in button for reDownload
-    pdfButton.pdf = pdfBytes;
-    if(type === 1){
-        // Trigger the browser to download the PDF document
-        downloadFile(pdfBytes,button.title.trim(),"pdf");
-    }
-    // generate zip folder to download
-    zip.end();
-    await zipPromise.then(function(content) {
-        // store zip in button for reDownload
-        zipButton.zip = content;
-        if(type === 2){
-            downloadFile(content,button.title.trim(),"zip");
-        }
-    }, function(error) {
-        // probably not very useful, but better than silence:
-        alert("Internal error making ZIP file: "+error);
-    });
-    // enable the button after process is finished
-    downloadFinished(pdfButton,zipButton);
 }
 
 async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,progressBar){
