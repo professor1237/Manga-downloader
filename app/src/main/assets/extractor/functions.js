@@ -614,7 +614,7 @@ async function batchCreateMergedPdf(pdfButtonBatch,zipButtonBatch,chapterList,pr
         } else {
             filename = partChapters[0] + " - " + partChapters[partChapters.length-1];
         }
-        downloadFile(pdfBytes, filename, "pdf");
+        await downloadFile(pdfBytes, filename, "pdf");
         partsSaved++;
         pdfDoc = await PDFDocument.create();
         stacker = createPdfStacker(pdfDoc);
@@ -781,6 +781,11 @@ async function createPdf(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
     // show the user what chapter didn't download
     if(errorHappened){
         progressBar.currentImageNum += chapter.imgs.length - i;
+        pdfDoc = null;
+        stacker = null;
+        if(funQueue.length > 0){
+            (funQueue.shift())();
+        }
         if(progressBar.currentImageNum === progressBar.imageCount){
             batchDownloadFinished(pdfButtonBatch,zipButtonBatch,chapterList,progressBar);
             if(progressBar.failedChapters.length > 0){
@@ -793,15 +798,14 @@ async function createPdf(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
         }
         return;
     }
-    // call next function in queue
+    stacker.flush();
+    // Serialize and save before starting another chapter to avoid overlapping
+    // PDF documents and their retained image buffers.
+    let pdfBytes = await pdfDoc.save();
+    await downloadFile(pdfBytes, chapter.value.trim(), "pdf");
     if(funQueue.length > 0){
         (funQueue.shift())();
     }
-    stacker.flush();
-    // Serialize the PDFDocument to bytes (a Uint8Array)
-    let pdfBytes = await pdfDoc.save();
-    // Trigger the browser to download the PDF document
-    downloadFile(pdfBytes,chapter.value.trim(),"pdf");
     // enable the button after process is finished
     if(progressBar.currentImageNum === progressBar.imageCount){
         batchDownloadFinished(pdfButtonBatch,zipButtonBatch,chapterList,progressBar);
@@ -907,15 +911,14 @@ async function createZip(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
         }
         return;
     }
-    // call next function in queue
+    // Finish and save this chapter before starting another one.
+    zip.end();
+    await zipPromise.then(function(content) {
+        return downloadFile(content, chapter.value.trim(), "zip");
+    });
     if(funQueue.length > 0){
         (funQueue.shift())();
     }
-    // generate zip folder to download
-    zip.end();
-    await zipPromise.then(function(content) {
-        downloadFile(content,chapter.value.trim(),"zip");
-    });
     // enable the button after process is finished
     if(progressBar.currentImageNum === progressBar.imageCount){
         batchDownloadFinished(pdfButtonBatch,zipButtonBatch,chapterList,progressBar);
@@ -934,7 +937,7 @@ function downloadFile(body, filename, extension) {
     // returns a Blob, while PDF generation returns a Uint8Array.
     if (window.MangaNativeBridge && typeof window.MangaNativeBridge.send === "function") {
         const blob = body instanceof Blob ? body : new Blob([body]);
-        blob.arrayBuffer().then((buffer) => {
+        return blob.arrayBuffer().then((buffer) => {
             const bytes = new Uint8Array(buffer);
             let binary = "";
             for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -946,8 +949,8 @@ function downloadFile(body, filename, extension) {
         }).catch((error) => {
             console.error("Android save failed:", error);
             alert("Could not save the manga to Android Downloads: " + error);
+            throw error;
         });
-        return;
     }
 
     const blob = body instanceof Blob ? body : new Blob([body]);
