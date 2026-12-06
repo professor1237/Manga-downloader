@@ -3,12 +3,12 @@ package com.professor.mangadownloader
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.Build
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 
 class DownloadService : Service() {
@@ -18,13 +18,13 @@ class DownloadService : Service() {
         const val ACTION_FINISH = "com.professor.mangadownloader.FINISH"
         const val EXTRA_TITLE = "title"
         const val EXTRA_PROGRESS = "progress"
-        private const val CHANNEL_ID = "manga_downloads"
+        private const val CHANNEL_ID = "manga_downloads_v2"
         private const val NOTIFICATION_ID = 41
     }
 
-    private val handler = Handler(Looper.getMainLooper())
-    private var finishRunnable: Runnable? = null
     private var currentTitle = "Preparing manga download"
+    private var foregroundStarted = false
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -34,47 +34,118 @@ class DownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                finishRunnable?.let(handler::removeCallbacks)
                 currentTitle = intent.getStringExtra(EXTRA_TITLE)?.take(120) ?: "Downloading manga"
-                startForeground(NOTIFICATION_ID, notification(currentTitle, 0, true))
+                ensureForeground(0, true)
+                acquireWakeLock()
             }
             ACTION_PROGRESS -> {
+                intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }?.let { currentTitle = it.take(160) }
                 val progress = intent.getIntExtra(EXTRA_PROGRESS, -1)
-                intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }?.let { currentTitle = it.take(120) }
-                val manager = getSystemService(NotificationManager::class.java)
-                manager.notify(NOTIFICATION_ID, notification(currentTitle, progress.coerceIn(0, 100), progress < 0))
+                ensureForeground(progress.coerceIn(0, 100), progress < 0)
             }
             ACTION_FINISH -> {
-                finishRunnable?.let(handler::removeCallbacks)
-                finishRunnable = Runnable {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                releaseWakeLock()
+                if (foregroundStarted) {
+                    val manager = getSystemService(NotificationManager::class.java)
+                    manager.notify(NOTIFICATION_ID, completedNotification())
+                    stopForeground(STOP_FOREGROUND_DETACH)
                 }
-                handler.postDelayed(finishRunnable!!, 5000)
+                stopSelfResult(startId)
+                return START_NOT_STICKY
             }
+            null -> {
+                // Android recreated the service after process reclamation. The WebView
+                // session itself cannot be reconstructed safely, so report interruption.
+                currentTitle = "Download interrupted — reopen the app to retry"
+                ensureForeground(0, true)
+                releaseWakeLock()
+                return START_NOT_STICKY
+            }
+            else -> return START_NOT_STICKY
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
-    private fun notification(title: String, progress: Int, indeterminate: Boolean): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun ensureForeground(progress: Int, indeterminate: Boolean) {
+        val notification = notification(currentTitle, progress, indeterminate)
+        if (!foregroundStarted) {
+            startForeground(NOTIFICATION_ID, notification)
+            foregroundStarted = true
+        } else {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun notification(title: String, progress: Int, indeterminate: Boolean): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            this, 0, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("Manga Downloader+")
             .setContentText(title)
+            .setContentIntent(pending)
             .setProgress(100, progress, indeterminate)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
+    }
+
+    private fun completedNotification(): Notification {
+        val openIntent = Intent(this, MainActivity::class.java)
+        val pending = PendingIntent.getActivity(
+            this, 0, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("Manga Downloader+")
+            .setContentText("Download finished")
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val manager = getSystemService(POWER_SERVICE) as PowerManager
+        wakeLock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:manga-download").apply {
+            setReferenceCounted(false)
+            acquire(3 * 60 * 60 * 1000L)
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Exception) { }
+        wakeLock = null
+    }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "Manga downloads", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(
+                CHANNEL_ID, "Manga download progress", NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Shows active manga download progress and completion"
+                setShowBadge(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     override fun onDestroy() {
-        finishRunnable?.let(handler::removeCallbacks)
+        releaseWakeLock()
         super.onDestroy()
     }
 

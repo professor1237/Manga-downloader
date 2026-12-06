@@ -195,7 +195,7 @@ class MainActivity : AppCompatActivity() {
                                     putExtra(DownloadService.EXTRA_PROGRESS, progress)
                                     putExtra(DownloadService.EXTRA_TITLE, detail)
                                 }
-                                startService(intent)
+                                ContextCompat.startForegroundService(this@MainActivity, intent)
                                 replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).toString())
                             }
                             "fetchText", "fetchImage", "saveFile" -> {
