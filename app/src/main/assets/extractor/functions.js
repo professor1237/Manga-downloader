@@ -484,9 +484,7 @@ async function embedImages(pdfButton, zipButton, type, half = false) {
         }
     } finally {
         // Drop chapter prefetch entries and references after success or failure.
-        for (const raw of button.imgs) {
-            if (typeof raw === "string") imagePrefetchCache.delete(raw.trim().replace(/^http:/i, "https:"));
-        }
+        clearPrefetchImages(button.imgs);
         downloadFinished(pdfButton, zipButton);
     }
 }
