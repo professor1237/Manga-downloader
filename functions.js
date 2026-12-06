@@ -52,7 +52,7 @@ function xformToJpeg(imageBytes, xform) {
                         // guarantee returned object is instance of globalThis.Uint8Array
                         // some library code will fail if it is window.Uint8Array instead
                         if (!(buf instanceof ArrayBuffer)) {
-                            buf = structuredClone(buf, {tranfser: [buf]});
+                            buf = structuredClone(buf, {transfer: [buf]});
                         }
                         return new Uint8Array(buf);
                     }));
@@ -173,7 +173,7 @@ async function fetchImageNoRateLimit(url, ref) {
                 // guarantee returned object is instance of globalThis.Uint8Array
                 // some library code will fail if it is window.Uint8Array instead
                 if (!(buf instanceof ArrayBuffer)) {
-                    buf = structuredClone(buf, {tranfser: [buf]});
+                    buf = structuredClone(buf, {transfer: [buf]});
                 }
                 return new Uint8Array(buf);
             });
