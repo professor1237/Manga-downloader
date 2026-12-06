@@ -272,6 +272,12 @@ function makeFetchProgress(progressBar) {
         const pct = total ? Math.min(100, (progressBar.fetchedNum * 100) / total) : 100;
         progressBar.style.width = pct.toFixed(2) + "%";
         progressBar.textContent = pct.toFixed(2) + "%";
+        if (window.MangaNativeBridge) {
+            window.MangaNativeBridge.send("reportProgress", {
+                progress: Math.min(99, Math.round(pct)),
+                detail: "Downloading manga pages (" + progressBar.fetchedNum + "/" + total + ")"
+            });
+        }
     };
 }
 function prefetchImages(urls, ref, onDone) {
@@ -405,6 +411,12 @@ async function embedImages(pdfButton,zipButton,type,half=false){
         fetchedCount++;
         const pct = half === true ? ((fetchedCount * 50) / pagesNum) + 50 : (fetchedCount * 100) / pagesNum;
         button.textContent = parseInt(pct) + "%";
+        if (window.MangaNativeBridge) {
+            window.MangaNativeBridge.send("reportProgress", {
+                progress: Math.min(99, Math.round(pct)),
+                detail: "Downloading " + button.title.trim() + " (" + fetchedCount + "/" + pagesNum + " pages)"
+            });
+        }
     });
     for(let i=1;i<=pagesNum;i++){
         // changing button text to visualize process
@@ -965,7 +977,7 @@ async function createZip(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
 function downloadFile(body, filename, extension) {
     // Android's native bridge must receive the actual bytes. ZIP generation
     // returns a Blob, while PDF generation returns a Uint8Array.
-    if (window.MangaNative && typeof window.MangaNative.saveFile === "function") {
+    if (window.MangaNativeBridge && typeof window.MangaNativeBridge.send === "function") {
         const blob = body instanceof Blob ? body : new Blob([body]);
         blob.arrayBuffer().then((buffer) => {
             const bytes = new Uint8Array(buffer);
@@ -973,10 +985,12 @@ function downloadFile(body, filename, extension) {
             for (let i = 0; i < bytes.length; i += 0x8000) {
                 binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
             }
-            window.MangaNative.saveFile(btoa(binary), filename, extension);
+            return window.MangaNativeBridge.send("saveFile", {
+                base64: btoa(binary), name: filename, extension: extension
+            });
         }).catch((error) => {
             console.error("Android save failed:", error);
-            alert("Could not prepare the file for Android download: " + error);
+            alert("Could not save the manga to Android Downloads: " + error);
         });
         return;
     }
