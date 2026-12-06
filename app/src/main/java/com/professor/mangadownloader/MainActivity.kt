@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.content.Intent
 import android.provider.MediaStore
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -85,7 +86,8 @@ class MainActivity : AppCompatActivity() {
                 browser.evaluateJavascript(source, null)
             }
             browser.evaluateJavascript(
-                "window.downloadFile=function(body,filename,extension){var bytes=body instanceof Uint8Array?body:new Uint8Array(body);var bin='';for(var i=0;i<bytes.length;i+=0x8000){bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));}MangaNative.saveFile(btoa(bin),filename,extension);};",
+                "window.downloadFile=function(body,filename,extension){var bytes=body instanceof Uint8Array?body:new Uint8Array(body);var bin='';for(var i=0;i<bytes.length;i+=0x8000){bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));}MangaNative.saveFile(btoa(bin),filename,extension);};" +
+                "(function(){document.addEventListener('click',function(e){var b=e.target.closest('button');if(b&&(/pdf|zip|download/i).test(b.textContent||'')){MangaNative.startDownload((b.textContent||'Manga download').trim());}},true);var obs=new MutationObserver(function(){var p=document.querySelector('.md-progress-bar');if(p&&p.offsetParent!==null){var n=parseFloat(p.style.width)||0;MangaNative.reportProgress(Math.round(n));}});obs.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['style','class']});})();",
                 null
             )
         } catch (e: Exception) {
@@ -143,7 +145,11 @@ class MainActivity : AppCompatActivity() {
                     ?: throw IllegalStateException("Unable to create output file")
                 contentResolver.openOutputStream(uri)?.use { it.write(Base64.decode(base64, Base64.DEFAULT)) }
                     ?: throw IllegalStateException("Unable to write output file")
-                runOnUiThread { Toast.makeText(this@MainActivity, "Saved: $safeName.$ext", Toast.LENGTH_SHORT).show() }
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "Saved: $safeName.$ext", Toast.LENGTH_SHORT).show()
+                    val done = Intent(this@MainActivity, DownloadService::class.java).apply { action = DownloadService.ACTION_FINISH }
+                    startService(done)
+                }
             } catch (e: Exception) {
                 runOnUiThread { Toast.makeText(this@MainActivity, "Save failed: " + e.message, Toast.LENGTH_LONG).show() }
             }
