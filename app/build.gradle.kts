@@ -2,10 +2,6 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
-plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-}
 
 val syncExtractor by tasks.registering(Copy::class) {
     from(rootProject.layout.projectDirectory) {
