@@ -40,6 +40,7 @@ class DownloadService : Service() {
             }
             ACTION_PROGRESS -> {
                 val progress = intent.getIntExtra(EXTRA_PROGRESS, -1)
+                intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }?.let { currentTitle = it.take(120) }
                 val manager = getSystemService(NotificationManager::class.java)
                 manager.notify(NOTIFICATION_ID, notification(currentTitle, progress.coerceIn(0, 100), progress < 0))
             }
