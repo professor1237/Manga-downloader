@@ -1,24 +1,31 @@
-# Android app (initial scaffold)
+# Manga Downloader+ for Android
 
-This module is deliberately separate from the browser-extension root. Work is being done on the `android-app` branch; the `main` branch is not modified.
+This is the native Android companion project. It lives alongside (and does not replace) the existing browser extension.
 
-## Build
+## Build locally
 
-Open this repository in Android Studio and select the `app` configuration. Use JDK 17 and Android SDK 35.
+- Android Studio / Android Gradle Plugin 8.7.3
+- JDK 17
+- Android SDK Platform 35
+- Gradle 8.9
 
-## Current status
+Open the repository in Android Studio, sync Gradle, and run the `app` configuration. The GitHub Actions workflow builds `app-debug.apk` on every push to `android-app` and on pull requests.
 
-- Native Android WebView browser with JavaScript and DOM storage enabled.
-- WebView cookies are read for the requested image URL and passed to Android DownloadManager.
-- Download requests can include the page Referer and Cookie headers.
-- DownloadManager continues transfers outside the app process and displays its own system download notification.
-- ARM64 is supported by default because this app contains no native ABI-specific libraries.
+## Current Android implementation
 
-## Not yet implemented
+- Embedded Android WebView browser with JavaScript and DOM storage enabled.
+- WebView cookies persist through Android's CookieManager, so normal website login sessions survive app restarts.
+- Existing project extraction assets are bundled under `app/src/main/assets/extractor/`: the site adapters, shared chapter/PDF/ZIP logic, PDF-Lib, fflate, and CSS.
+- An Android compatibility shim replaces the extension's `chrome.runtime.sendMessage` and `chrome.storage.local` APIs. Cross-origin text/image requests are made natively with the WebView user agent, cookies, and page Referer.
+- Existing chapter-list UI, chapter selection, PDF output, ZIP output, and batch logic are reused in the WebView.
+- Generated PDF/ZIP files are written to `Downloads/Manga Downloader` using MediaStore.
+- A foreground service displays a persistent download notification and mirrors the extractor's visible progress bar.
+- No native ABI libraries are used. The generated APK is installable on ARM64 Android devices; the workflow publishes a standard APK.
 
-- Port/adaptation of the existing per-site scripts from the extension.
-- Chapter discovery UI and batch PDF/ZIP assembly.
-- Persistent app-managed queue with aggregate progress, pause/resume/retry controls.
-- Site-specific auth flows that require local storage tokens, CSRF values, custom signatures, or JavaScript fetch execution.
+## Developer release policy
 
-The JavaScript bridge currently exposes `MangaDownloader.enqueueImage(url, fileName, referer)`. It is an integration seam, not a completed website extractor. Only call it for URLs obtained from sites the user is authorized to access.
+The workflow publishes one rolling prerelease at the tag `developer`. After a successful build on `android-app`, it deletes the previous `developer` release/tag and recreates it at the new commit with the latest APK. The Actions artifact is also retained for 14 days. Pull requests run build/test checks but do not replace the developer release.
+
+## Important validation notes
+
+This is an integration port, not a claim that every supported website is currently verified on Android. Sites may change their markup, block automated requests, require CAPTCHA/Cloudflare challenges, or depend on browser-only APIs. Cross-origin fetch, login-dependent media hosts, long batch jobs, and Android background restrictions need real-device testing. The native bridge currently performs each HTTP fetch synchronously on its bridge thread; it is not yet a fully isolated WorkManager-based transfer queue. Test with sites and content you are authorized to access.
