@@ -1,4 +1,4 @@
-name: Android CI and release APK
+name: Android CI and test APK
 
 on:
   pull_request:
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build and verify Android APK
+    name: Build and verify unsigned Android test APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -62,25 +62,17 @@ jobs:
         run: |
           find app/src/main/assets/extractor -type f -name '*.js' -print0 | xargs -0 -n1 node --check
 
-      - name: Decode keystore
-        run: echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > $RUNNER_TEMP/release.jks
-
-      - name: Assemble release APK
-        env:
-          KEYSTORE_PATH: ${{ runner.temp }}/release.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Assemble unsigned release APK
         run: gradle assembleRelease
 
-      - name: Verify APK exists
-        run: test -s app/build/outputs/apk/release/app-release.apk
+      - name: Verify unsigned APK exists
+        run: test -s app/build/outputs/apk/release/app-release-unsigned.apk
 
-      - name: Upload APK artifact
+      - name: Upload unsigned test APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: manga-downloader-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          name: manga-downloader-unsigned-test-apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -96,7 +88,7 @@ jobs:
           git push origin --delete developer || true
           git tag -f developer "$TARGET_SHA"
           git push origin refs/tags/developer --force
-          gh release create developer app/build/outputs/apk/release/app-release.apk \
-            --title "Developer build" \
-            --notes "Automatically replaced by the latest successful android-app build. Commit: $TARGET_SHA" \
+          gh release create developer app/build/outputs/apk/release/app-release-unsigned.apk \
+            --title "Unsigned developer test build" \
+            --notes "Automatically replaced by the latest successful android-app build. This APK is unsigned and intended for testing only. Commit: $TARGET_SHA" \
             --prerelease
