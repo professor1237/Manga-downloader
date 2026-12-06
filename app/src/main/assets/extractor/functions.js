@@ -702,6 +702,7 @@ async function batchCreateMergedPdf(pdfButtonBatch,zipButtonBatch,chapterList,pr
 
             // Continue with the next selected chapter even if this chapter failed.
             // The failed chapter is reported after the PDF is created.
+            clearPrefetchImages(chapter.imgs);
             if(chapterFailed){
                 continue;
             }
@@ -790,6 +791,7 @@ async function createPdf(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
         // Stack the image onto the continuous page
         stacker.add(image);
     }
+    clearPrefetchImages(chapter.imgs);
     // show the user what chapter didn't download
     if(errorHappened){
         progressBar.currentImageNum += chapter.imgs.length - i;
@@ -909,6 +911,7 @@ async function createZip(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
         zip.add(zipFile);
         zipFile.push(imageBytes, true);
     }
+    clearPrefetchImages(chapter.imgs);
     if(errorHappened){
         progressBar.currentImageNum += chapter.imgs.length - i;
         try { zip.terminate(); } catch (_) { }
