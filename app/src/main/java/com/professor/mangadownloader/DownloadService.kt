@@ -39,6 +39,7 @@ class DownloadService : Service() {
                 acquireWakeLock()
             }
             ACTION_PROGRESS -> {
+                acquireWakeLock()
                 intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }?.let { currentTitle = it.take(160) }
                 val progress = intent.getIntExtra(EXTRA_PROGRESS, -1)
                 ensureForeground(progress.coerceIn(0, 100), progress < 0)
