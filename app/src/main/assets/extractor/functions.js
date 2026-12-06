@@ -608,7 +608,7 @@ async function batchCreateMergedPdf(pdfButtonBatch,zipButtonBatch,chapterList,pr
     // Keeping 30+ chapters in ONE pdf-lib document can exhaust the tab's
     // memory when saving. So the output is split into several PDFs whenever
     // a part has collected about PART_LIMIT bytes of images.
-    const PART_LIMIT = 32 * 1024 * 1024; // Bound merged PDF memory on Android.
+    const PART_LIMIT = 60 * 1024 * 1024;
     let pdfDoc = await PDFDocument.create();
     let stacker = createPdfStacker(pdfDoc);
     let partBytes = 0;
