@@ -899,6 +899,10 @@ async function createZip(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
     }
     if(errorHappened){
         progressBar.currentImageNum += chapter.imgs.length - i;
+        try { zip.terminate(); } catch (_) { }
+        if(funQueue.length > 0){
+            (funQueue.shift())();
+        }
         if(progressBar.currentImageNum === progressBar.imageCount){
             batchDownloadFinished(pdfButtonBatch,zipButtonBatch,chapterList,progressBar);
             if(progressBar.failedChapters.length > 0){
