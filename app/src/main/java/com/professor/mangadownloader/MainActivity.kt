@@ -234,8 +234,8 @@ class MainActivity : AppCompatActivity() {
                                                     }
                                                 }, 5000)
                                             } else if (!result.optBoolean("ok")) {
-                                                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                                                 showDownloadProgress("Download failed: " + result.optString("error"), 0)
+                                                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                                             }
                                             replyProxy.postMessage(result.toString())
                                         } catch (_: Exception) { }
