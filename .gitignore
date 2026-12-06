@@ -1,0 +1,4 @@
+# Android extractor assets are generated from the repository-root sources by Gradle.
+app/src/main/assets/extractor/Scripts/
+app/src/main/assets/extractor/Styles/
+app/src/main/assets/extractor/External/
