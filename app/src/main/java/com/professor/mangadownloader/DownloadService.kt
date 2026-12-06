@@ -4,66 +4,64 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
-import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
-import android.app.DownloadManager
-import android.net.Uri
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 
 class DownloadService : Service() {
     companion object {
-        const val ACTION_ENQUEUE = "com.professor.mangadownloader.ENQUEUE"
-        const val EXTRA_URL = "url"
-        const val EXTRA_NAME = "name"
-        const val EXTRA_REFERER = "referer"
-        const val EXTRA_COOKIE = "cookie"
+        const val ACTION_START = "com.professor.mangadownloader.START"
+        const val ACTION_PROGRESS = "com.professor.mangadownloader.PROGRESS"
+        const val ACTION_FINISH = "com.professor.mangadownloader.FINISH"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_PROGRESS = "progress"
         private const val CHANNEL_ID = "manga_downloads"
         private const val NOTIFICATION_ID = 41
     }
 
+    private val handler = Handler(Looper.getMainLooper())
+    private var finishRunnable: Runnable? = null
+    private var currentTitle = "Preparing manga download"
+
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(NOTIFICATION_ID, notification("Ready for downloads", 0, false))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_ENQUEUE) {
-            val url = intent.getStringExtra(EXTRA_URL).orEmpty()
-            val name = intent.getStringExtra(EXTRA_NAME).orEmpty().ifBlank { "manga-image" }
-            if (url.startsWith("https://") || url.startsWith("http://")) {
-                enqueue(url, name, intent.getStringExtra(EXTRA_REFERER).orEmpty(), intent.getStringExtra(EXTRA_COOKIE).orEmpty())
+        when (intent?.action) {
+            ACTION_START -> {
+                finishRunnable?.let(handler::removeCallbacks)
+                currentTitle = intent.getStringExtra(EXTRA_TITLE)?.take(120) ?: "Downloading manga"
+                startForeground(NOTIFICATION_ID, notification(currentTitle, 0, true))
+            }
+            ACTION_PROGRESS -> {
+                val progress = intent.getIntExtra(EXTRA_PROGRESS, -1)
+                val manager = getSystemService(NotificationManager::class.java)
+                manager.notify(NOTIFICATION_ID, notification(currentTitle, progress.coerceIn(0, 100), progress < 0))
+            }
+            ACTION_FINISH -> {
+                finishRunnable?.let(handler::removeCallbacks)
+                finishRunnable = Runnable {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                handler.postDelayed(finishRunnable!!, 5000)
             }
         }
-        stopSelf(startId)
         return START_NOT_STICKY
     }
 
-    private fun enqueue(url: String, name: String, referer: String, cookie: String) {
-        val request = DownloadManager.Request(Uri.parse(url))
-            .setTitle(name)
-            .setDescription("Manga download")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setAllowedOverMetered(true)
-            .setAllowedOverRoaming(false)
-            .setDestinationInExternalFilesDir(this, "MangaDownloader", name)
-        if (referer.isNotBlank()) request.addRequestHeader("Referer", referer)
-        if (cookie.isNotBlank()) request.addRequestHeader("Cookie", cookie)
-        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        manager.enqueue(request)
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIFICATION_ID, notification("Download queued: $name", 0, false))
-    }
-
-    private fun notification(message: String, progress: Int, indeterminate: Boolean): Notification =
+    private fun notification(title: String, progress: Int, indeterminate: Boolean): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("Manga Downloader+")
-            .setContentText(message)
+            .setContentText(title)
             .setProgress(100, progress, indeterminate)
-            .setOngoing(indeterminate)
+            .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()
 
@@ -72,6 +70,11 @@ class DownloadService : Service() {
             val channel = NotificationChannel(CHANNEL_ID, "Manga downloads", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
+    }
+
+    override fun onDestroy() {
+        finishRunnable?.let(handler::removeCallbacks)
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
