@@ -1,22 +1,22 @@
 (function(){
-  const listeners=[];
-  const storage={
-    get:function(defaults){return Promise.resolve(Object.assign({},defaults||{}));},
-    set:function(){return Promise.resolve();},
-    remove:function(){return Promise.resolve();},
-    onChanged:{addListener:function(fn){listeners.push(fn);}}
-  };
-  const runtime={
-    sendMessage:function(message){
-      try {
-        if(message.cmd==="fetchText") return Promise.resolve([true,MangaNative.fetchText(message.url,message.referrer||"")]);
-        if(message.cmd==="fetchImage") return Promise.resolve([true,MangaNative.fetchImage(message.url,message.referrer||"")]);
-        if(message.cmd==="identify") return Promise.resolve("chrome");
-        if(message.cmd==="openOptions") return Promise.resolve();
-        return Promise.resolve([false,"Unsupported Android bridge command: "+message.cmd]);
-      } catch(e) { return Promise.resolve([false,String(e)]); }
+  const listeners=[],pending=new Map();let nextId=1;
+  const bridge={
+    send:function(cmd,payload){return new Promise(function(resolve,reject){
+      const id=String(nextId++);pending.set(id,{resolve:resolve,reject:reject});
+      window.MangaNative.postMessage(JSON.stringify(Object.assign({id:id,cmd:cmd},payload||{})));
+    });},
+    receive:function(raw){let msg;try{msg=JSON.parse(raw);}catch(e){return;}
+      const task=pending.get(String(msg.id));if(!task)return;pending.delete(String(msg.id));
+      if(msg.ok)task.resolve(msg.value);else task.reject(new Error(msg.error||"Native request failed"));
     }
   };
-  window.chrome={runtime:runtime,storage:{local:storage}};
-  window.browser=window.chrome;
+  window.MangaNativeBridge=bridge;
+  const storage={get:function(d){return Promise.resolve(Object.assign({},d||{}));},set:function(){return Promise.resolve();},remove:function(){return Promise.resolve();},onChanged:{addListener:function(fn){listeners.push(fn);}}};
+  const runtime={sendMessage:function(m){
+    if(m.cmd==="fetchText"||m.cmd==="fetchImage")return bridge.send(m.cmd,{url:m.url,referrer:m.referrer||""}).then(v=>[true,v],e=>[false,String(e)]);
+    if(m.cmd==="identify")return Promise.resolve("chrome");
+    if(m.cmd==="openOptions")return Promise.resolve();
+    return Promise.resolve([false,"Unsupported Android bridge command: "+m.cmd]);
+  }};
+  window.chrome={runtime:runtime,storage:{local:storage}};window.browser=window.chrome;
 })();
