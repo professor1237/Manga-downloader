@@ -447,10 +447,21 @@ class MainActivity : AppCompatActivity() {
         val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw IllegalStateException("Unable to create output file")
         try {
-            val encoded = base64.toByteArray(Charsets.US_ASCII)
-            val input = android.util.Base64InputStream(
-                java.io.ByteArrayInputStream(encoded), Base64.DEFAULT
-            )
+            // Feed the existing Base64 String directly to the decoder. Converting
+            // it to a second byte[] would add another large allocation at save time.
+            val asciiSource = object : java.io.InputStream() {
+                private var index = 0
+                override fun read(): Int =
+                    if (index >= base64.length) -1 else base64[index++].code
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    if (length == 0) return 0
+                    if (index >= base64.length) return -1
+                    val count = minOf(length, base64.length - index)
+                    for (i in 0 until count) buffer[offset + i] = base64[index++].code.toByte()
+                    return count
+                }
+            }
+            val input = android.util.Base64InputStream(asciiSource, Base64.DEFAULT)
             var total = 0L
             contentResolver.openOutputStream(uri)?.use { output ->
                 input.use { source ->
