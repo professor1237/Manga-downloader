@@ -963,24 +963,40 @@ async function createZip(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
 }
 // download bytes (Uint8Array) as file
 function downloadFile(body, filename, extension) {
-    const blob = new Blob([body]);
+    // Android's native bridge must receive the actual bytes. ZIP generation
+    // returns a Blob, while PDF generation returns a Uint8Array.
+    if (window.MangaNative && typeof window.MangaNative.saveFile === "function") {
+        const blob = body instanceof Blob ? body : new Blob([body]);
+        blob.arrayBuffer().then((buffer) => {
+            const bytes = new Uint8Array(buffer);
+            let binary = "";
+            for (let i = 0; i < bytes.length; i += 0x8000) {
+                binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+            }
+            window.MangaNative.saveFile(btoa(binary), filename, extension);
+        }).catch((error) => {
+            console.error("Android save failed:", error);
+            alert("Could not prepare the file for Android download: " + error);
+        });
+        return;
+    }
+
+    const blob = body instanceof Blob ? body : new Blob([body]);
     const fileName = `${filename}.${extension}`;
     if (navigator.msSaveBlob) {
-      // IE 10+
-      navigator.msSaveBlob(blob, fileName);
+        navigator.msSaveBlob(blob, fileName);
     } else {
-      const link = document.createElement('a');
-      // Browsers that support HTML5 download attribute
-      if (link.download !== undefined) {
-        const url = URL.createObjectURL(blob);
-        link.setAttribute('href', url);
-        link.setAttribute('download', fileName);
-        link.style.visibility = 'hidden';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(URL.revokeObjectURL, 0, url);
-      }
+        const link = document.createElement("a");
+        if (link.download !== undefined) {
+            const url = URL.createObjectURL(blob);
+            link.setAttribute("href", url);
+            link.setAttribute("download", fileName);
+            link.style.visibility = "hidden";
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(URL.revokeObjectURL, 1000, url);
+        }
     }
 }
 

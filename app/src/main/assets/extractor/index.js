@@ -1,4 +1,4 @@
-var host = window.location.host;
+var host = window.location.host.toLowerCase().replace(/^www\\./, '');
 
 if(document.querySelector("span#azerty") === null){
     // to make code run only once 
@@ -22,17 +22,17 @@ if(document.querySelector("span#azerty") === null){
         case "manhuaus.com":
             mangakissF();
             break;
-        case "www.mangakakalot.gg":
-        case "www.manganato.gg":
+        case "mangakakalot.gg":
+        case "manganato.gg":
             mangakakalotF();
             break;
         case "kiryuu.org":
             kiryuuF();
             break;
-        case "www.webtoons.com":
+        case "webtoons.com":
             webtoonsF();
             break;
-        case "www.mangatown.com":
+        case "mangatown.com":
             mangatownF();
             break;
         case "klz9.com":
@@ -51,7 +51,7 @@ if(document.querySelector("span#azerty") === null){
         case "mangak.io":
             mangabuddyF();
             break;
-        case "www.mangago.me":
+        case "mangago.me":
             mangagoF();
             break;
         case "mangafire.to":
