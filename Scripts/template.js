@@ -361,6 +361,7 @@ async function templateF(funcs, groupNames=null) {
             pdfButtonBatch.classList.add("md-download-button");
             let zipButtonBatch = document.createElement("button");
             zipButtonBatch.classList.add("md-download-button");
+            // This option downloads each selected chapter as its own PDF.
             let separatePdfButtonBatch = document.createElement("button");
             separatePdfButtonBatch.classList.add("md-download-button");
             if (groupNames === null) {
