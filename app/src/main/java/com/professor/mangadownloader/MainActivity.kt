@@ -441,6 +441,10 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, "Blocked an intrusive ad redirect", Toast.LENGTH_SHORT).show()
                     return true
                 }
+                if (scheme == "http" && isSupportedHost(host)) {
+                    view.loadUrl(uri.buildUpon().scheme("https").build().toString())
+                    return true
+                }
                 if (tab.manualHost == host) {
                     tab.manualHost = null
                     return false
@@ -530,8 +534,11 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Enter a valid website address", Toast.LENGTH_SHORT).show()
             return
         }
-        tab.manualHost = parsed.host!!.lowercase()
-        tab.webView.loadUrl(url)
+        val secureUri = if (parsed.scheme == "http") {
+            parsed.buildUpon().scheme("https").build()
+        } else parsed
+        tab.manualHost = secureUri.host!!.lowercase()
+        tab.webView.loadUrl(secureUri.toString())
     }
 
     private fun injectExtractor(tab: BrowserTab) {
