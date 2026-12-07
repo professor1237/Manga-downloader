@@ -17,7 +17,7 @@ Open the repository in Android Studio, sync Gradle, and run the `app` configurat
 - WebView cookies persist through Android's CookieManager, so normal website login sessions survive app restarts.
 - Existing project extraction assets are bundled under `app/src/main/assets/extractor/`: the site adapters, shared chapter/PDF/ZIP logic, PDF-Lib, fflate, and CSS.
 - An Android compatibility shim replaces the extension's `chrome.runtime.sendMessage` and `chrome.storage.local` APIs. Cross-origin text/image requests are made natively with the WebView user agent, cookies, and page Referer.
-- Existing chapter-list UI, chapter selection, PDF output, ZIP output, and batch logic are reused in the WebView.
+- Chapter-list detection, image URL extraction and chapter selection run in the WebView; native WorkManager workers handle image transfer and PDF/ZIP generation after a job is queued.
 - Generated PDF/ZIP files are written to `Downloads/Manga Downloader` using MediaStore.
 - Single-chapter PDF/ZIP downloads and all three batch modes are handed to a persistent Room + WorkManager queue. Batch modes 2 and 3 save each chapter output before moving to the next chapter.
 - The worker stores image checkpoints in app-private files and publishes completed outputs through MediaStore.
@@ -26,7 +26,7 @@ Open the repository in Android Studio, sync Gradle, and run the `app` configurat
 
 ## Developer release policy
 
-The workflow publishes one rolling prerelease at the tag `developer`. After a successful build on `android-app`, it deletes the previous `developer` release/tag and recreates it at the new commit with the latest APK. The Actions artifact is also retained for 14 days. Pull requests run build/test checks but do not replace the developer release.
+The workflow publishes one rolling prerelease at the tag `developer`. After a successful build on `android-app`, it deletes the previous `developer` release/tag and recreates it at the new commit with the latest APK. The Actions artifact is also retained for 14 days. Pull requests run JavaScript syntax and Android build checks but do not replace the developer release.
 
 ## Important validation notes
 

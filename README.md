@@ -10,7 +10,7 @@ Manga Downloader+ is a browser-based manga chapter downloader with an Android ap
 - Detects chapter image URLs on supported pages and prepares them for download.
 - Saves chapters as **PDF** or **ZIP containing the chapter images**.
 - Offers three batch-download formats:
-  1. **Combined PDF** — puts the selected chapters into one PDF output (large batches may be split to reduce memory use).
+  1. **Combined PDF** — puts the selected chapters into one PDF. Large selections should be split manually into smaller batches to avoid memory pressure.
   2. **ZIP per chapter** — creates a separate ZIP archive for each selected chapter.
   3. **Separate PDF per chapter** — creates an individual PDF for every selected chapter.
 - Runs single-chapter and batch PDF/ZIP jobs through Android WorkManager with persistent image checkpoints and progress notifications.
@@ -71,13 +71,13 @@ The Android app saves completed files in:
 2. Navigate to a chapter or a page that contains the chapter list.
 3. Use the downloader controls injected into supported pages.
 4. Choose PDF or ZIP for a single chapter, or select chapters and choose one of the batch formats.
-5. Keep the app available while the page images are being collected and the file is being generated. The foreground notification helps keep the download service active, but Android may still stop WebView work if it terminates the app process.
+5. Keep the app open until chapter image URLs have been collected and the job is queued. After it is queued, WorkManager handles image downloads and PDF/ZIP generation independently of the WebView.
 
 ## Project layout
 
 | Path | Purpose |
 | --- | --- |
-| app/ | Native Android application, WebView browser, download bridge and foreground service |
+| app/ | Native Android application, WebView browser, Room job store and WorkManager download worker |
 | Scripts/ | Website-specific extractors and downloader interface/template |
 | Styles/ | Styles for downloader controls shown on supported pages |
 | External/ | Bundled JavaScript libraries used for PDF and ZIP creation |
