@@ -17,66 +17,80 @@ function mangafireF() {
 
         const all = new Map();
         const collectCurrentPage = () => {
-            document.querySelectorAll(".chapter a.chapter__num").forEach((link) => {
-                const href = new URL(link.getAttribute("href"), window.location.href).href;
+            document.querySelectorAll(".chapters__list .chapter a.chapter__num, .chapter a.chapter__num").forEach((link) => {
+                const rawHref = link.getAttribute("href");
+                if (!rawHref) return;
+                const href = new URL(rawHref, window.location.href).href;
                 const label = link.querySelector(".chapter__label");
-                const title = (label ? label.textContent : link.textContent).trim().replace(/\s+/g, " ");
-                if (href && !all.has(href)) all.set(href, { href, title });
+                const title = (label ? label.textContent : link.textContent).trim().replace(/\\s+/g, " ");
+                if (!all.has(href)) all.set(href, { href, title });
             });
         };
-        const activePage = () => document.querySelector("nav.pagination [aria-current='page']")?.textContent.trim() || "";
-        const waitForPageChange = (oldPage) => new Promise((resolve) => {
+        const activePage = () => document.querySelector("nav.pagination button[aria-current='page']")?.textContent.trim() || "";
+        const pageSignature = () => Array.from(document.querySelectorAll(".chapters__list .chapter a.chapter__num, .chapter a.chapter__num"))
+            .map(link => link.getAttribute("href") || "").join("|");
+
+        // Install observers BEFORE clicking: React may update aria-current
+        // synchronously during click, which the old implementation missed.
+        const clickAndWaitForPage = (button) => new Promise((resolve) => {
+            if (!button || button.disabled || button.getAttribute("aria-disabled") === "true") {
+                resolve(false);
+                return;
+            }
+            const oldPage = activePage();
+            const oldSignature = pageSignature();
             let done = false;
-            const finish = () => {
-                if (done || activePage() === oldPage) return;
-                done = true;
-                observer.disconnect();
-                clearTimeout(timeout);
-                resolve(true);
-            };
-            const observer = new MutationObserver(finish);
-            observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current"] });
-            const timeout = setTimeout(() => {
+            let observer;
+            const finish = (changed) => {
                 if (done) return;
                 done = true;
-                observer.disconnect();
-                resolve(false);
-            }, 8000);
+                if (observer) observer.disconnect();
+                clearTimeout(timeout);
+                resolve(changed);
+            };
+            observer = new MutationObserver(() => {
+                if (activePage() !== oldPage || pageSignature() !== oldSignature) finish(true);
+            });
+            observer.observe(document.documentElement, {
+                childList: true, subtree: true, attributes: true,
+                attributeFilter: ["aria-current", "disabled", "aria-disabled"]
+            });
+            const timeout = setTimeout(() => finish(
+                activePage() !== oldPage || pageSignature() !== oldSignature
+            ), 10000);
+            button.click();
         });
 
         collectCurrentPage();
         let pageGuard = 0;
-        while (pageGuard++ < 100) {
+        while (pageGuard++ < 200) {
             const next = document.querySelector("nav.pagination button[aria-label='Next page']");
             if (!next || next.disabled || next.getAttribute("aria-disabled") === "true") break;
-            const oldPage = activePage();
-            next.click();
-            const changed = await waitForPageChange(oldPage);
-            collectCurrentPage();
+            const changed = await clickAndWaitForPage(next);
             if (!changed) break;
+            collectCurrentPage();
         }
 
-        // Restore page 1 so the user is not left on the last chapter-list page.
-        const firstPage = document.querySelector("nav.pagination button.pagination__page");
-        if (firstPage && firstPage.textContent.trim() !== "1") {
-            const oldPage = activePage();
-            firstPage.click();
-            await waitForPageChange(oldPage);
+        // Return the site's chapter list to page 1 after collecting every page.
+        const firstPage = Array.from(document.querySelectorAll("nav.pagination button.pagination__page"))
+            .find(button => button.textContent.trim() === "1");
+        if (firstPage && activePage() !== "1") {
+            await clickAndWaitForPage(firstPage);
         }
 
-        // Keep a stable, de-duplicated collection for the shared batch selector.
+        // Keep every distinct chapter URL (including language/official editions).
+        // The site's language dropdown remains untouched; the user's selected
+        // language is what the paginated list supplies.
         let holder = document.querySelector("#md-mangafire-all-chapters");
         if (holder) holder.remove();
         holder = document.createElement("div");
         holder.id = "md-mangafire-all-chapters";
         holder.style.cssText = "position:absolute;left:-100000px;top:0;width:1px;height:1px;overflow:hidden";
-        const sortedChapters = Array.from(all.values()).sort((a, b) => {
-            const chapterNumber = (title) => {
-                const match = title.match(/(?:ch(?:apter)?\.?\s*)?(\d+(?:\.\d+)?)/i);
-                return match ? Number(match[1]) : Number.NEGATIVE_INFINITY;
-            };
-            return chapterNumber(b.title) - chapterNumber(a.title);
-        });
+        const chapterNumber = (title) => {
+            const match = title.match(/(?:ch(?:apter)?\\.?\\s*)?(\\d+(?:\\.\\d+)?)/i);
+            return match ? Number(match[1]) : Number.NEGATIVE_INFINITY;
+        };
+        const sortedChapters = Array.from(all.values()).sort((a, b) => chapterNumber(b.title) - chapterNumber(a.title));
         for (const item of sortedChapters) {
             const row = document.createElement("div");
             row.className = "chapter";
