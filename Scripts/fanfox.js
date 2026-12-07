@@ -72,7 +72,7 @@ function fanfoxF() {
         let dataUrl = new URL("chapterfun.ashx?cid="+cid+"&page="+page+"&key="+token, ref);
         return fetchText(dataUrl, ref).then((text) => {
             let unpacked = unpackPacker(text.trim());
-            if(!unpacked.includes("pvalue=[")) {
+            if (!unpacked || !unpacked.includes("pvalue=[")) {
                 throw "Unrecognized page data";
             }
             let parts = unpacked.match(/var pvalue=(\[[^\]]*\]);/);
@@ -119,6 +119,7 @@ function fanfoxF() {
                     continue;
                 }
                 let unpacked = unpackPacker(script.innerText.trim());
+                if (!unpacked) continue;
                 if(unpacked.startsWith("var newImgs=[")){
                     let end = unpacked.indexOf("];var newImginfos=");
                     if(end == -1){
@@ -137,9 +138,14 @@ function fanfoxF() {
                     }
                     let token = parts[1].replaceAll("\\'+\\'","");
                     parts = text.match(/var\s+chapterid\s*=\s*([^;]*)\s*;/);
+                    if (parts === null) throw "Chapter ID not found";
                     let cid = parts[1];
                     parts = text.match(/var\s+imagecount\s*=\s*([^;]*)\s*;/);
-                    let pages = parseInt(parts[1]);
+                    if (parts === null) throw "Image count not found";
+                    let pages = parseInt(parts[1], 10);
+                    if (!Number.isFinite(pages) || pages < 1 || pages > 10000) {
+                        throw "Invalid chapter image count";
+                    }
 
                     return fetchChapData(1, chapterUrl, token, cid, pages, [], reportProgress);
                 }

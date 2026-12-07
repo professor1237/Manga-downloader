@@ -17,16 +17,16 @@ function mangabuddyF() {
         const observer = new MutationObserver((records) => {
             let newRows = [];
             let clearList = false;
-            for (record of records) {
+            for (const record of records) {
                 record.addedNodes.forEach((elem) => {
-                    if (elem.matches('a[data-chapter-row="true"]')) {
+                    if (elem.nodeType === 1 && elem.matches('a[data-chapter-row="true"]')) {
                         newRows.push(elem);
                         observer.observe(elem, { attributes: true, attributeFilter: ["href"] });
                     }
                 });
 
                 record.removedNodes.forEach((elem) => {
-                    if (elem.matches('a[data-chapter-row="true"]')) {
+                    if (elem.nodeType === 1 && elem.matches('a[data-chapter-row="true"]')) {
                         clearList = true;
                         if ("copyDiv" in elem) {
                             elem.copyDiv.remove();
@@ -35,7 +35,7 @@ function mangabuddyF() {
                     }
                 });
 
-                if (record.attributeName == "href") {
+                if (record.type === "attributes" && record.attributeName === "href") {
                     record.target.style.removeProperty("display");
                     newRows.push(record.target);
                     clearList = true;
@@ -46,13 +46,13 @@ function mangabuddyF() {
                 }
             }
 
-            if (newRows || clearList) {
+            if (newRows.length > 0 || clearList) {
                 addRowsCallback(newRows, clearList);
             }
         });
         observer.observe(chapterList, { childList: true });
 
-        for (row of rows) {
+        for (const row of rows) {
             observer.observe(row, { attributes: true, attributeFilter: ["href"] });
         }
 

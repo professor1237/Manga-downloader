@@ -42,14 +42,14 @@ function mangakakalotF() {
         let rows = chapterList.querySelectorAll("div.row");
         const observer = new MutationObserver((records) => {
             let newRows = [];
-            for (record of records) {
+            for (const record of records) {
                 record.addedNodes.forEach((elem) => {
-                    if (elem.matches("div.row")) {
+                    if (elem.nodeType === 1 && elem.matches("div.row")) {
                         newRows.push(elem);
                     }
                 });
             }
-            if (newRows) {
+            if (newRows.length > 0) {
                 addRowsCallback(newRows);
             }
         });

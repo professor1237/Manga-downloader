@@ -17,7 +17,7 @@ function mangafireF() {
             let addList = [];
             let removedList = false;
 
-            for (record of records) {
+            for (const record of records) {
                 record.addedNodes.forEach((node) => {
                     if (node.nodeType === Node.ELEMENT_NODE &&
                         node.classList.contains("title-detail__row")) {
@@ -34,7 +34,7 @@ function mangafireF() {
                     }
                 });
             }
-            if (addList || removedList) {
+            if (addList.length > 0 || removedList) {
                 addRowsCallback(addList, removedList);
             }
         });
@@ -65,7 +65,8 @@ function mangafireF() {
     function getImageListUrl(chapterUrl) {
         return new Promise((resolve, reject) => {
             if (chapterUrl in pageListUrlCache) {
-                return pageListUrlCache[chapterUrl];
+                resolve(pageListUrlCache[chapterUrl]);
+                return;
             }
 
             let tid = setTimeout(() => {

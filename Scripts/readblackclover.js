@@ -11,7 +11,7 @@ function readblackcloverF() {
         batchButton.classList.add("md-download-button");
 
         let chapterElems = [];
-        for (elem of document.querySelectorAll("div.bg-bg-secondary > div.grid")) {
+        for (const elem of document.querySelectorAll("div.bg-bg-secondary > div.grid")) {
             if (elem.querySelector("div.col-span-4 a") !== null) {
                 chapterElems.push(elem);
             }
@@ -47,20 +47,19 @@ function readblackcloverF() {
             let parser = new DOMParser();
             let doc = parser.parseFromString(text, "text/html");
             let imgs = doc.querySelectorAll("div.js-pages-container img.js-page.lazy-load");
-
             let chapImgs = [];
-            for(let img of imgs){
-                chapImgs.push(img.dataset.src);
+            for (const img of imgs) {
+                const src = img.dataset.src || img.dataset.lazySrc || img.src;
+                if (src) chapImgs.push(src);
             }
-
-            // fallback, in case some pages still in old format
-            if (!chapImgs) {
+            if (chapImgs.length === 0) {
                 imgs = doc.querySelectorAll("div.js-pages-container img.js-page");
-
-                for(let img of imgs){
-                    chapImgs.push(img.src);
+                for (const img of imgs) {
+                    const src = img.dataset.src || img.dataset.lazySrc || img.src;
+                    if (src) chapImgs.push(src);
                 }
             }
+            if (chapImgs.length === 0) throw "Image list not found";
 
             return chapImgs;
         });

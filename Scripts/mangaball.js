@@ -26,9 +26,9 @@ function mangaballF() {
         let rows = chapterList.querySelectorAll("div.chapter-translation");
         const observer = new MutationObserver((records) => {
             let newRows = null;
-            for (record of records) {
+            for (const record of records) {
                 record.addedNodes.forEach((elem) => {
-                    if (elem.matches("div.volume-chapters")) {
+                    if (elem.nodeType === 1 && elem.matches("div.volume-chapters")) {
                         newRows = elem.querySelectorAll("div.chapter-translation");
                     }
                 });

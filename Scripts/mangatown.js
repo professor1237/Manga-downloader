@@ -58,11 +58,13 @@ function mangatownF() {
             }
             let str = script.slice(script.indexOf("total_pages"), script.length);
             str = str.slice(str.indexOf("=")+1, str.indexOf(";"));
-            let pagesNum = parseInt(str.trim());
-
-            // save off first image URL, since we already have it
+            let pagesNum = parseInt(str.trim(), 10);
+            if (!Number.isFinite(pagesNum) || pagesNum < 1 || pagesNum > 10000) {
+                throw "Invalid chapter page count";
+            }
             let img = doc.querySelector("div.read_img img#image");
-            chapImgs.push(img.src);
+            if (!img || !(img.src || img.dataset.src)) throw "First chapter image not found";
+            chapImgs.push(img.dataset.src || img.src);
             if (pagesNum < 2) {
                 return chapImgs;
             }
@@ -75,8 +77,8 @@ function mangatownF() {
                     let parser = new DOMParser();
                     let doc = parser.parseFromString(text, "text/html");
                     let img = doc.querySelector("div.read_img img#image");
-                    // storing img link in button for easy access
-                    chapImgs.push(img.src);
+                    if (!img || !(img.src || img.dataset.src)) throw "Chapter image not found on page " + page;
+                    chapImgs.push(img.dataset.src || img.src);
                     reportProgress(page/pagesNum);
                     // if all links are found make pdf/zip file
                     if (page >= pagesNum) {
