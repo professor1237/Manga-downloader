@@ -5,7 +5,7 @@ if (typeof browser == "undefined") {
 }
 
 let rateLimitHostTimes = { };
-let nativeDownloadActive = false;
+let nativeDownloadSessions = 0;
 
 // check image bytes if it's a Jpeg
 function isJPEG(data){
@@ -272,19 +272,19 @@ let activePrefetchWindow = null;
 // progress bar follows images as they FINISH downloading (any order);
 async function startNativeDownload(title) {
     if (!window.MangaNativeBridge) return;
-    nativeDownloadActive = true;
+    nativeDownloadSessions++;
     try {
         await window.MangaNativeBridge.send("startDownload", {
             title: String(title || "Downloading manga").slice(0, 120)
         });
     } catch (error) {
-        nativeDownloadActive = false;
+        nativeDownloadSessions = Math.max(0, nativeDownloadSessions - 1);
         console.log("Unable to start Android background download service: " + error);
     }
 }
 function finishNativeDownload() {
-    if (!nativeDownloadActive || !window.MangaNativeBridge) return;
-    nativeDownloadActive = false;
+    if (nativeDownloadSessions <= 0 || !window.MangaNativeBridge) return;
+    nativeDownloadSessions--;
     window.MangaNativeBridge.send("finishDownload", {}).catch(error =>
         console.log("Unable to finish Android download service: " + error)
     );
@@ -297,7 +297,7 @@ function makeFetchProgress(progressBar) {
         progressBar.style.width = pct.toFixed(2) + "%";
         progressBar.textContent = pct.toFixed(2) + "%";
         if (window.MangaNativeBridge) {
-            nativeDownloadActive = true;
+            if (nativeDownloadSessions === 0) nativeDownloadSessions = 1;
             window.MangaNativeBridge.send("reportProgress", {
                 progress: Math.min(99, Math.round(pct)),
                 detail: "Downloading manga pages (" + progressBar.fetchedNum + "/" + total + ")"
@@ -431,7 +431,7 @@ async function embedImages(pdfButton, zipButton, type, half = false) {
         const pct = half ? (fetchedCount * 50 / pagesNum) + 50 : fetchedCount * 100 / pagesNum;
         button.textContent = parseInt(pct, 10) + "%";
         if (window.MangaNativeBridge) {
-            nativeDownloadActive = true;
+            if (nativeDownloadSessions === 0) nativeDownloadSessions = 1;
             window.MangaNativeBridge.send("reportProgress", {
                 progress: Math.min(99, Math.round(pct)),
                 detail: "Downloading " + button.title.trim() + " (" + fetchedCount + "/" + pagesNum + " pages)"
