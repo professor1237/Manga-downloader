@@ -274,10 +274,18 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                 connection.connectTimeout = 20_000
                 connection.readTimeout = 30_000
                 connection.setRequestProperty("User-Agent", userAgent)
-                connection.setRequestProperty("Referer", referrer)
-                val cookie = CookieManager.getInstance().getCookie(url.toString())
-                    ?: CookieManager.getInstance().getCookie(referrer)
-                if (!cookie.isNullOrBlank()) connection.setRequestProperty("Cookie", cookie)
+                val referrerUrl = https(referrer)
+                val requestReferer = if (url.host.equals(referrerUrl.host, ignoreCase = true)) {
+                    referrer
+                } else {
+                    "${referrerUrl.protocol}://${referrerUrl.authority}/"
+                }
+                connection.setRequestProperty("Referer", requestReferer)
+                // Only send cookies scoped to the actual request host. Never copy
+                // the manga site's session cookie to an unrelated CDN host.
+                CookieManager.getInstance().getCookie(url.toString())?.takeIf { it.isNotBlank() }?.let {
+                    connection.setRequestProperty("Cookie", it)
+                }
 
                 val status = connection.responseCode
                 if (status in 300..399) {

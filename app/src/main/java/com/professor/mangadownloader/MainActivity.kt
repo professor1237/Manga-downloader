@@ -514,12 +514,16 @@ class MainActivity : AppCompatActivity() {
                 connectTimeout = 15000
                 readTimeout = 25000
                 setRequestProperty("User-Agent", userAgent)
-                setRequestProperty("Referer", referer)
-                // Prefer cookies for the image host; fall back to the page host.
-                val cookie = CookieManager.getInstance().getCookie(target.toString())
-                    ?: CookieManager.getInstance().getCookie(referer)
-                if (!cookie.isNullOrBlank()) {
-                    setRequestProperty("Cookie", cookie)
+                val referrerUrl = URL(referer)
+                val requestReferer = if (target.host.equals(referrerUrl.host, ignoreCase = true)) {
+                    referer
+                } else {
+                    "${referrerUrl.protocol}://${referrerUrl.authority}/"
+                }
+                setRequestProperty("Referer", requestReferer)
+                // Match browser credential scoping: only cookies for the target host.
+                CookieManager.getInstance().getCookie(target.toString())?.takeIf { it.isNotBlank() }?.let {
+                    setRequestProperty("Cookie", it)
                 }
             }
             try {
