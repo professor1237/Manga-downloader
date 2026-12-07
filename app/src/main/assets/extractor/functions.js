@@ -967,25 +967,39 @@ async function createZip(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
     }
 }
 // download bytes (Uint8Array) as file
-function downloadFile(body, filename, extension) {
-    // Android's native bridge must receive the actual bytes. ZIP generation
-    // returns a Blob, while PDF generation returns a Uint8Array.
+async function downloadFile(body, filename, extension) {
+    // Stream the generated file to Android in bounded chunks instead of
+    // creating one huge Base64 message for large chapter PDFs or ZIP files.
     if (window.MangaNativeBridge && typeof window.MangaNativeBridge.send === "function") {
         const blob = body instanceof Blob ? body : new Blob([body]);
-        return blob.arrayBuffer().then((buffer) => {
-            const bytes = new Uint8Array(buffer);
-            let binary = "";
-            for (let i = 0; i < bytes.length; i += 0x8000) {
-                binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-            }
-            return window.MangaNativeBridge.send("saveFile", {
-                base64: btoa(binary), name: filename, extension: extension
+        const sid = String(Date.now()) + Math.random().toString(36).slice(2);
+        let started = false;
+        try {
+            await window.MangaNativeBridge.send("saveBegin", {
+                sid: sid, name: filename, extension: extension
             });
-        }).catch((error) => {
+            started = true;
+            const chunkSize = 3 * 1024 * 1024;
+            for (let offset = 0; offset < blob.size; offset += chunkSize) {
+                const bytes = new Uint8Array(await blob.slice(offset, offset + chunkSize).arrayBuffer());
+                let binary = "";
+                for (let i = 0; i < bytes.length; i += 0x8000) {
+                    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+                }
+                await window.MangaNativeBridge.send("saveChunk", {
+                    sid: sid, base64: btoa(binary)
+                });
+            }
+            await window.MangaNativeBridge.send("saveEnd", {sid: sid});
+            return;
+        } catch (error) {
+            if (started) {
+                try { await window.MangaNativeBridge.send("saveAbort", {sid: sid}); } catch (_) { }
+            }
             console.error("Android save failed:", error);
             alert("Could not save the manga to Android Downloads: " + error);
             throw error;
-        });
+        }
     }
 
     const blob = body instanceof Blob ? body : new Blob([body]);
