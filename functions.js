@@ -391,24 +391,24 @@ async function embedImages(pdfButton,zipButton,type,half=false){
         downloadFinished(pdfButton,zipButton);
         return;
     }
-    // Create a new PDFDocument
-    let pdfDoc = await PDFDocument.create();
-    let stacker = createPdfStacker(pdfDoc);
-    // Create new zip file
-    let zip;
-    let zipChunks = [];
-    let zipPromise = new Promise((resolve, reject) => {
-        zip = new fflate.Zip((err, data, final) => {
-            if (err) {
-                reject(err);
-            } else {
-                zipChunks.push(data);
-                if (final) {
-                    resolve(new Blob(zipChunks));
+    // Build only the format the user requested; do not retain a PDF and ZIP together.
+    let pdfDoc = type === 1 ? await PDFDocument.create() : null;
+    let stacker = pdfDoc ? createPdfStacker(pdfDoc) : null;
+    let zip = null;
+    let zipPromise = null;
+    if (type === 2) {
+        let zipChunks = [];
+        zipPromise = new Promise((resolve, reject) => {
+            zip = new fflate.Zip((err, data, final) => {
+                if (err) {
+                    reject(err);
+                } else {
+                    zipChunks.push(data);
+                    if (final) resolve(new Blob(zipChunks));
                 }
-            }
+            });
         });
-    });
+    }
     // create a folder inside the zip file
     let folder = button.title.trim() + "/";
     let percentage = "";
@@ -470,51 +470,46 @@ async function embedImages(pdfButton,zipButton,type,half=false){
         while (num.length < (size || 2)) {
             num = "0" + num;
         }
-        let zipFile = new fflate.ZipPassThrough(folder + num + imageType);
-        zip.add(zipFile);
-        zipFile.push(imageBytes, true);
-        // Embed the image bytes
-        let image;
-        try {
-            image = await pdfDoc.embedJpg(imageBytes);
-        } catch (error) {
+        if (type === 2) {
+            let zipFile = new fflate.ZipPassThrough(folder + num + imageType);
+            zip.add(zipFile);
+            zipFile.push(imageBytes, true);
+        }
+        if (type === 1) {
+            let image;
             try {
-                image = await pdfDoc.embedPng(imageBytes);
+                image = await pdfDoc.embedJpg(imageBytes);
             } catch (error) {
-                alert("Try this:\n"
-                        +"\t-Try to reload the page.\n"
-                        +"\t-check if all images loads (some images url can be broken)\n"
-                        +"\t-load the chapter in new tab (wait for the images to load).\n"
-                        +"\t-try change the server(if exist)\n"
-                        +"(Manga Downloader)");
-                        downloadFinished(pdfButton,zipButton);
-                return;
+                try {
+                    image = await pdfDoc.embedPng(imageBytes);
+                } catch (error) {
+                    alert("Try this:\n"
+                            +"\t-Try to reload the page.\n"
+                            +"\t-check if all images loads (some images url can be broken)\n"
+                            +"\t-load the chapter in new tab (wait for the images to load).\n"
+                            +"\t-try change the server(if exist)\n"
+                            +"(Manga Downloader)");
+                    downloadFinished(pdfButton,zipButton);
+                    return;
+                }
             }
+            stacker.add(image);
         }
-        // Stack the image onto the continuous page
-        stacker.add(image);
     }
-    stacker.flush();
-    // Serialize the PDFDocument to bytes (a Uint8Array)
-    let pdfBytes = await pdfDoc.save();
-    // store pdf in button for reDownload
-    pdfButton.pdf = pdfBytes;
-    if(type === 1){
-        // Trigger the browser to download the PDF document
+    if (type === 1) {
+        stacker.flush();
+        const pdfBytes = await pdfDoc.save();
+        pdfButton.pdf = pdfBytes;
         downloadFile(pdfBytes,button.title.trim(),"pdf");
-    }
-    // generate zip folder to download
-    zip.end();
-    await zipPromise.then(function(content) {
-        // store zip in button for reDownload
-        zipButton.zip = content;
-        if(type === 2){
+    } else {
+        zip.end();
+        await zipPromise.then(function(content) {
+            zipButton.zip = content;
             downloadFile(content,button.title.trim(),"zip");
-        }
-    }, function(error) {
-        // probably not very useful, but better than silence:
-        alert("Internal error making ZIP file: "+error);
-    });
+        }, function(error) {
+            alert("Internal error making ZIP file: "+error);
+        });
+    }
     // enable the button after process is finished
     downloadFinished(pdfButton,zipButton);
 }
