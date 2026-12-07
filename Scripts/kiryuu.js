@@ -33,10 +33,11 @@ function kiryuuF() {
             let imgs = doc.querySelectorAll("div#readerarea img");
 
             let chapImgs = [];
-            for (let img of imgs) {
-                chapImgs.push(img.src);
+            for (const img of imgs) {
+                const src = img.dataset.src || img.dataset.lazySrc || img.src;
+                if (src) chapImgs.push(src);
             }
-
+            if (chapImgs.length === 0) throw "Image list not found";
             return chapImgs;
         });
     };

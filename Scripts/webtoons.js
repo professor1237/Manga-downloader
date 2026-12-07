@@ -44,10 +44,11 @@ function webtoonsF() {
             let imgs = doc.querySelectorAll("div#_imageList > img._images");
 
             let chapImgs = [];
-            for(let img of imgs){
-                chapImgs.push(img.dataset.url);
+            for (const img of imgs) {
+                const src = img.dataset.url || img.dataset.src || img.dataset.lazySrc || img.src;
+                if (src) chapImgs.push(src);
             }
-
+            if (chapImgs.length === 0) throw "Image list not found";
             return chapImgs;
         });
     };

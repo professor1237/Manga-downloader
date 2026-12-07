@@ -33,14 +33,11 @@ function readopmF() {
             let imgs = doc.querySelectorAll("div.pages img.pages__img");
 
             let chapImgs = [];
-            for(let img of imgs){
-                if ("dataset" in img && "src" in img.dataset) {
-                    chapImgs.push(img.dataset.src);
-                } else {
-                    chapImgs.push(img.src);
-                }
+            for (const img of imgs) {
+                const src = img.dataset.src || img.dataset.lazySrc || img.src;
+                if (src) chapImgs.push(src);
             }
-
+            if (chapImgs.length === 0) throw "Image list not found";
             return chapImgs;
         });
     };
