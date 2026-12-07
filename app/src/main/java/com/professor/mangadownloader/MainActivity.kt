@@ -47,7 +47,7 @@ class MainActivity : AppCompatActivity() {
     private val tabs = mutableListOf<BrowserTab>()
     private var activeTab: BrowserTab? = null
     private var nextTabId = 1
-    private val bridgeExecutor = Executors.newFixedThreadPool(2)
+    private val bridgeExecutor = Executors.newFixedThreadPool(4)
     private val uiHandler = Handler(Looper.getMainLooper())
 
     private val supportedDomains = listOf(
@@ -680,6 +680,7 @@ class MainActivity : AppCompatActivity() {
                     setRequestProperty("Cookie", it)
                 }
             }
+            var reusable = false
             try {
                 val code = connection.responseCode
                 if (code in 300..399) {
@@ -706,9 +707,10 @@ class MainActivity : AppCompatActivity() {
                     }
                     output.toByteArray()
                 }
+                reusable = true
                 return if (binary) Base64.encodeToString(bytes, Base64.NO_WRAP) else bytes.toString(Charsets.UTF_8)
             } finally {
-                connection.disconnect()
+                if (!reusable) connection.disconnect()
             }
         }
         throw IllegalStateException("Unable to complete download request")
@@ -791,6 +793,52 @@ class MainActivity : AppCompatActivity() {
             try { it.out.close() } catch (_: Exception) {}
             contentResolver.delete(it.uri, null, null)
         }
+    }
+
+    // Live progress for native background downloads, shown in the strip under the tabs.
+    private var nativeProgressShown = false
+    private val nativeProgressPoll = object : Runnable {
+        override fun run() {
+            try {
+                bridgeExecutor.execute {
+                    val jobs = try {
+                        kotlinx.coroutines.runBlocking { MangaDatabase.get(this@MainActivity).jobs().getRecoverable() }
+                    } catch (_: Exception) { emptyList() }
+                    runOnUiThread { renderNativeProgress(jobs) }
+                }
+            } catch (_: Exception) { }
+            uiHandler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun renderNativeProgress(jobs: List<DownloadJobEntity>) {
+        if (isFinishing) return
+        if (jobs.isEmpty()) {
+            if (nativeProgressShown) {
+                nativeProgressShown = false
+                downloadStatus.visibility = View.GONE
+                downloadProgress.visibility = View.GONE
+            }
+            return
+        }
+        val done = jobs.fold(0) { acc, job -> acc + job.completedImages }
+        val total = jobs.fold(0) { acc, job -> acc + job.totalImages }
+        val percent = if (total > 0) (done * 100 / total).coerceIn(0, 100) else 0
+        nativeProgressShown = true
+        val label = if (jobs.size == 1) "Downloading $done/$total pages" else "${jobs.size} downloads · $done/$total pages"
+        if (total > 0 && done >= total) showDownloadProgress("Building file…", -1)
+        else showDownloadProgress(label, percent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        downloadStatus.setOnClickListener { startActivity(Intent(this, DownloadsActivity::class.java)) }
+        uiHandler.post(nativeProgressPoll)
+    }
+
+    override fun onPause() {
+        uiHandler.removeCallbacks(nativeProgressPoll)
+        super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
