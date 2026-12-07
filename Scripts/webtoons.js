@@ -2,7 +2,7 @@ function webtoonsF() {
     let templateFuncs = {};
 
     templateFuncs.isChapterListPage = function() {
-        return document.querySelector("div.detail_list_area") !== null;
+        return document.querySelector("div.detail_list_area > ul#_listUl") !== null;
     };
 
     templateFuncs.getChapterElems = function() {
