@@ -8,6 +8,80 @@ function mangafireF() {
             firstChapter.parentElement.parentElement : null;
     }
 
+    // MangaFire paginates chapter rows (five chapters per page on some titles).
+    // Walk the site's own Next button and build one combined chapter collection
+    // before the shared downloader creates its batch list.
+    templateFuncs.waitChaptersLoaded = async function() {
+        const pagination = document.querySelector("nav.pagination");
+        if (!pagination) return true;
+
+        const all = new Map();
+        const collectCurrentPage = () => {
+            document.querySelectorAll(".chapter a.chapter__num").forEach((link) => {
+                const href = new URL(link.getAttribute("href"), window.location.href).href;
+                const label = link.querySelector(".chapter__label");
+                const title = (label ? label.textContent : link.textContent).trim().replace(/\\s+/g, " ");
+                if (href && !all.has(href)) all.set(href, { href, title });
+            });
+        };
+        const activePage = () => document.querySelector("nav.pagination [aria-current='page']")?.textContent.trim() || "";
+        const waitForPageChange = (oldPage) => new Promise((resolve) => {
+            let done = false;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                observer.disconnect();
+                clearTimeout(timeout);
+                resolve(activePage() !== oldPage);
+            };
+            const observer = new MutationObserver(finish);
+            observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current"] });
+            const timeout = setTimeout(finish, 8000);
+        });
+
+        collectCurrentPage();
+        let pageGuard = 0;
+        while (pageGuard++ < 100) {
+            const next = document.querySelector("nav.pagination button[aria-label='Next page']");
+            if (!next || next.disabled || next.getAttribute("aria-disabled") === "true") break;
+            const oldPage = activePage();
+            next.click();
+            const changed = await waitForPageChange(oldPage);
+            collectCurrentPage();
+            if (!changed) break;
+        }
+
+        // Restore page 1 so the user is not left on the last chapter-list page.
+        const firstPage = document.querySelector("nav.pagination button.pagination__page");
+        if (firstPage && firstPage.textContent.trim() !== "1") {
+            const oldPage = activePage();
+            firstPage.click();
+            await waitForPageChange(oldPage);
+        }
+
+        // Keep a stable, de-duplicated collection for the shared batch selector.
+        let holder = document.querySelector("#md-mangafire-all-chapters");
+        if (holder) holder.remove();
+        holder = document.createElement("div");
+        holder.id = "md-mangafire-all-chapters";
+        holder.style.cssText = "position:absolute;left:-100000px;top:0;width:1px;height:1px;overflow:hidden";
+        for (const item of all.values()) {
+            const row = document.createElement("div");
+            row.className = "chapter";
+            const link = document.createElement("a");
+            link.className = "chapter__num";
+            link.href = item.href;
+            const label = document.createElement("span");
+            label.className = "chapter__label";
+            label.textContent = item.title;
+            link.appendChild(label);
+            row.appendChild(link);
+            holder.appendChild(row);
+        }
+        document.body.appendChild(holder);
+        return all.size > 0;
+    };
+
     templateFuncs.isChapterListPage = function() {
         isChapterList = document.querySelector(".chapter a.chapter__num") !== null;
         return isChapterList;
@@ -55,7 +129,13 @@ function mangafireF() {
             }
         });
         if (chapterList) observer.observe(chapterList, { childList: true, subtree: true });
-        return document.querySelectorAll(".chapter a.chapter__num");
+        const currentRows = Array.from(document.querySelectorAll(".chapter a.chapter__num"));
+        const collectedRows = Array.from(document.querySelectorAll("#md-mangafire-all-chapters a.chapter__num"));
+        const byHref = new Map();
+        for (const link of [...collectedRows, ...currentRows]) {
+            byHref.set(new URL(link.getAttribute("href"), window.location.href).href, link);
+        }
+        return Array.from(byHref.values());
     };
 
     templateFuncs.insertNote = function(note) {
