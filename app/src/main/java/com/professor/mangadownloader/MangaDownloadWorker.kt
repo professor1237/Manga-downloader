@@ -70,7 +70,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         val root = File(applicationContext.filesDir, "download-cache/$id").apply { mkdirs() }
 
         if (mode !in 1..3 || chapters.length() == 0) {
-            dao.setState(id, "failed", "Invalid download request")
+            dao.transitionIfActive(id, "failed", "Invalid download request")
             root.deleteRecursively()
             return@withContext Result.failure()
         }
@@ -88,7 +88,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         }
         try {
             if (dao.markRunning(id) == 0) return@withContext Result.failure()
-            setForeground(notification("Preparing download", record.completedImages, total))
+            showProgress(notification("Preparing download", record.completedImages, total))
             // Reconcile durable page files after a process stop. A page may have
             // finished writing just before the last batched Room progress update.
             var done = maxOf(
@@ -137,7 +137,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                         }
                         chapterSucceeded = true
 
-                        setForeground(notification("Saved $title (${chapterIndex + 1}/${chapters.length()} chapters)", done, total))
+                        showProgress(notification("Saved $title (${chapterIndex + 1}/${chapters.length()} chapters)", done, total))
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: IOException) {
@@ -147,13 +147,13 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                         // Continue with later chapters instead of abandoning the batch.
                         failedChapters.removeAll { it.startsWith(failurePrefix) }
                         failedChapters.add("$failurePrefix ${error.message ?: "chapter failed"}")
-                        dao.setState(id, "running", org.json.JSONArray(failedChapters).toString())
+                        dao.setErrorIfActive(id, org.json.JSONArray(failedChapters).toString())
                         // Persist skipped chapter details before continuing; a process
                         // restart must not report an incomplete batch as successful.
                         // downloadChapter checkpoints pages as they arrive; reload that
                         // count because an exception prevents its updated return value.
                         done = MangaDatabase.get(applicationContext).jobs().get(id)?.completedImages ?: done
-                        setForeground(notification("Skipped $title — chapter error", done, total))
+                        showProgress(notification("Skipped $title — chapter error", done, total))
                     } finally {
                         output.delete()
                     }
@@ -162,9 +162,8 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                     // remove that stale failure entry before recording the checkpoint.
                     if (chapterSucceeded) {
                         failedChapters.removeAll { it.startsWith(failurePrefix) }
-                        dao.setState(
+                        dao.setErrorIfActive(
                             id,
-                            "running",
                             if (failedChapters.isEmpty()) null else org.json.JSONArray(failedChapters).toString()
                         )
                     }
@@ -176,13 +175,14 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
 
             val failureSummary = if (failedChapters.isEmpty()) null else
                 org.json.JSONArray(failedChapters).toString()
-            dao.setState(
+            // transitionIfActive returns 0 when the user paused/cancelled meanwhile.
+            val finished = dao.transitionIfActive(
                 id,
                 if (failedChapters.isEmpty()) "completed" else "completed_with_errors",
                 failureSummary
             )
             root.deleteRecursively()
-            manager().notify(
+            if (finished > 0) manager().notify(
                 activeNotificationId + 1,
                 NotificationCompat.Builder(applicationContext, CHANNEL)
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
@@ -200,20 +200,20 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             throw error
         } catch (error: IOException) {
             if (runAttemptCount < 5) {
-                dao.setState(
+                dao.transitionIfActive(
                     id,
                     "retrying",
                     if (failedChapters.isEmpty()) error.message else org.json.JSONArray(failedChapters).toString()
                 )
                 Result.retry()
             } else {
-                dao.setState(id, "failed", error.message)
+                dao.transitionIfActive(id, "failed", error.message)
                 root.deleteRecursively()
                 failure(error)
                 Result.failure()
             }
         } catch (error: Exception) {
-            dao.setState(id, "failed", error.message ?: "Download failed")
+            dao.transitionIfActive(id, "failed", error.message ?: "Download failed")
             root.deleteRecursively()
             failure(error)
             Result.failure()
@@ -283,7 +283,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                             }
                             val now = SystemClock.elapsedRealtime()
                             if (now - lastNotificationAt >= 500L) {
-                                setForeground(
+                                showProgress(
                                     notification(
                                         "Downloading ${chapter.optString("title", "chapter")} (${done}/$total pages)",
                                         done,
@@ -303,7 +303,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         // parallel group finishes, including when fewer than four pages were new.
         MangaDatabase.get(applicationContext).jobs()
             .checkpoint(id, chapterIndex, urls.length(), done)
-        setForeground(
+        showProgress(
             notification(
                 "Downloaded ${chapter.optString("title", "chapter")} (${urls.length()}/${urls.length()} pages)",
                 done,
@@ -635,6 +635,19 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             throw error
         } finally {
             source.delete()
+        }
+    }
+
+    // Android 12+ refuses to start a foreground service for background work
+    // (e.g. a WorkManager retry while the app is closed). That must not fail the
+    // whole download: keep going and just post a normal progress notification.
+    private suspend fun showProgress(info: ForegroundInfo) {
+        try {
+            setForeground(info)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            manager().notify(info.notificationId, info.notification)
         }
     }
 

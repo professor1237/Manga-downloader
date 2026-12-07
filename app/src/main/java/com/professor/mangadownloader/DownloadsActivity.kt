@@ -184,13 +184,14 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun pause(id: String) = mutate {
-        MangaDatabase.get(this@DownloadsActivity).jobs().setState(id, "paused", null)
+        MangaDatabase.get(this@DownloadsActivity).jobs().setStateKeepError(id, "paused")
         WorkManager.getInstance(this@DownloadsActivity).cancelUniqueWork("manga-download-$id").result.get()
     }
     private fun resume(id: String) = mutate {
-        MangaDatabase.get(this@DownloadsActivity).jobs().setState(id, "queued", null)
+        MangaDatabase.get(this@DownloadsActivity).jobs().setStateKeepError(id, "queued")
         val work = OneTimeWorkRequestBuilder<MangaDownloadWorker>()
             .setInputData(workDataOf("jobId" to id))
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .addTag("manga-download").build()
         WorkManager.getInstance(this@DownloadsActivity).enqueueUniqueWork(
