@@ -422,12 +422,20 @@ async function enqueueNativeBatch(mode, chapters) {
         });
         return { ...chapter, referrer: referrer.href, urls: urls };
     });
-    const serialized = JSON.stringify({ mode: mode, chapters: normalizedChapters });
+    let rateLimit = { min: 100, rand: 50 };
+    try {
+        if (typeof getRateLimitParams === "function") rateLimit = getRateLimitParams();
+    } catch (_) { }
+    const serialized = JSON.stringify({ mode: mode, chapters: normalizedChapters, rateLimit: rateLimit });
     const byteLength = new TextEncoder().encode(serialized).length;
     if (byteLength > 256 * 1024) {
         throw new Error("This selection is too large for one background request. Select fewer chapters and split the batch.");
     }
-    return window.MangaNativeBridge.send("enqueueBatch", { mode: mode, chapters: normalizedChapters });
+    return window.MangaNativeBridge.send("enqueueBatch", {
+        mode: mode,
+        chapters: normalizedChapters,
+        rateLimit: rateLimit
+    });
 }
 
 // make pdf/zip from images stored in a button

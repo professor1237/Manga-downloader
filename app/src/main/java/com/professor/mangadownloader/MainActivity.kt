@@ -289,9 +289,14 @@ class MainActivity : AppCompatActivity() {
                                             totalImages += urls.length()
                                             require(totalImages <= 50000) { "Batch too large; select fewer chapters" }
                                         }
+                                        val requestedRateLimit = req.optJSONObject("rateLimit") ?: JSONObject()
+                                        val rateLimit = JSONObject()
+                                            .put("min", requestedRateLimit.optInt("min", 100).coerceIn(0, 5000))
+                                            .put("rand", requestedRateLimit.optInt("rand", 50).coerceIn(0, 5000))
                                         val payload = JSONObject()
                                             .put("mode", mode)
                                             .put("userAgent", userAgent)
+                                            .put("rateLimit", rateLimit)
                                             .put("chapters", chapters)
                                             .toString()
                                         kotlinx.coroutines.runBlocking {

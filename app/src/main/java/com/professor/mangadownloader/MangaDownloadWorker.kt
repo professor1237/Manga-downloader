@@ -13,6 +13,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.os.Build
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
@@ -21,6 +22,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,6 +32,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
+import kotlin.random.Random
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -56,6 +59,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         val mode = job.optInt("mode", 1)
         val chapters = job.getJSONArray("chapters")
         val total = record.totalImages.coerceAtLeast(1)
+        val rateLimit = job.optJSONObject("rateLimit")
         val root = File(applicationContext.filesDir, "download-cache/$id").apply { mkdirs() }
 
         if (mode !in 1..3 || chapters.length() == 0) {
@@ -84,7 +88,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                 // A combined PDF needs all chapters before it can be finalized.
                 for (chapterIndex in 0 until chapters.length()) {
                     done = downloadChapter(
-                        id, chapters, chapterIndex, root, job.optString("userAgent"),
+                        id, chapters, chapterIndex, root, job.optString("userAgent"), rateLimit,
                         record, done, total
                     )
                 }
@@ -107,8 +111,8 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                     val failurePrefix = "Chapter ${chapterIndex + 1} ($title):"
                     try {
                         done = downloadChapter(
-                            id, chapters, chapterIndex, root, job.optString("userAgent"),
-                            record, done, total
+                            id, chapters, chapterIndex, root, job.optString("userAgent"), rateLimit,
+                        record, done, total
                         )
 
                         active()
@@ -210,6 +214,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         chapterIndex: Int,
         root: File,
         userAgent: String,
+        rateLimit: JSONObject?,
         initialRecord: DownloadJobEntity,
         startingDone: Int,
         total: Int
@@ -229,6 +234,8 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                 val part = File(folder, "$pageIndex.part")
                 try {
                     val imageUrl = urls.getString(pageIndex)
+                    waitForRateLimit(imageUrl, rateLimit)
+                    active()
                     fetch(imageUrl, referrer, userAgent, part)
                     if (imageUrl.contains("cspiclink")) {
                         val maps = chapter.optJSONObject("xformMaps")
@@ -260,6 +267,20 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             )
         }
         return done
+    }
+
+    private val nextRequestAt = mutableMapOf<String, Long>()
+
+    private suspend fun waitForRateLimit(rawUrl: String, rateLimit: JSONObject?) {
+        val host = URL(rawUrl).host.lowercase()
+        val minDelay = (rateLimit?.optLong("min", 100L) ?: 100L).coerceIn(0L, 5000L)
+        val randomDelay = (rateLimit?.optLong("rand", 50L) ?: 50L).coerceIn(0L, 5000L)
+        val now = SystemClock.elapsedRealtime()
+        val next = nextRequestAt[host] ?: now
+        val wait = (next - now).coerceAtLeast(0L)
+        if (wait > 0) delay(wait)
+        val jitter = if (randomDelay > 0) Random.nextLong(randomDelay + 1L) else 0L
+        nextRequestAt[host] = SystemClock.elapsedRealtime() + minDelay + jitter
     }
 
     private fun active() {
