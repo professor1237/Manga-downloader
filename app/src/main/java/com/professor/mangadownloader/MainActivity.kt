@@ -374,6 +374,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectExtractor(tab: BrowserTab) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
         val web = tab.webView
         val files = listOf(
             "extractor/External/fflate.min.js", "extractor/External/pdf-lib.min.js",
