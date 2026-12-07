@@ -119,6 +119,9 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                         // A bad/blocked page should fail only its own separate file.
                         // Continue with later chapters instead of abandoning the batch.
                         failedChapters.add("$title: ${error.message ?: "chapter failed"}")
+                        // downloadChapter checkpoints pages as they arrive; reload that
+                        // count because an exception prevents its updated return value.
+                        done = MangaDatabase.get(applicationContext).jobs().get(id)?.completedImages ?: done
                         setForeground(notification("Skipped $title — chapter error", done, total))
                     } finally {
                         output.delete()
