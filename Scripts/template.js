@@ -300,7 +300,7 @@ async function templateF(funcs, groupNames=null) {
 
             let needImgs = [];
             for (let option of options) {
-                if ("imgs" in options) {
+                if ("imgs" in option) {
                     continue;
                 }
 
