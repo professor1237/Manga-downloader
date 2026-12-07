@@ -1,9 +1,19 @@
 (function(){
-  const listeners=[],pending=new Map();let nextId=1;
+  const pending=new Map();let nextId=1;
+  const nativeBridge=window.MangaNative;
   const bridge={
     send:function(cmd,payload){return new Promise(function(resolve,reject){
+      if(!nativeBridge||typeof nativeBridge.postMessage!=="function"){
+        reject(new Error("Android download bridge is unavailable. Update Android System WebView."));
+        return;
+      }
       const id=String(nextId++);pending.set(id,{resolve:resolve,reject:reject});
-      window.MangaNative.postMessage(JSON.stringify(Object.assign({id:id,cmd:cmd},payload||{})));
+      try {
+        nativeBridge.postMessage(JSON.stringify(Object.assign({id:id,cmd:cmd},payload||{})));
+      } catch(error) {
+        pending.delete(id);
+        reject(error);
+      }
     });},
     receive:function(raw){let msg;try{msg=JSON.parse(raw);}catch(e){return;}
       const task=pending.get(String(msg.id));if(!task)return;pending.delete(String(msg.id));
@@ -11,7 +21,7 @@
     }
   };
   // WebMessageListener replies arrive as message events on its injected object.
-  window.MangaNative.onmessage=function(event){bridge.receive(event.data);};
+  if(nativeBridge) nativeBridge.onmessage=function(event){bridge.receive(event.data);};
   window.MangaNativeBridge=bridge;
   const storage={get:function(d){return Promise.resolve(Object.assign({},d||{}));},set:function(){return Promise.resolve();},remove:function(){return Promise.resolve();},onChanged:{addListener:function(fn){listeners.push(fn);}}};
   const runtime={sendMessage:function(m){
