@@ -18,8 +18,7 @@ function fanfoxF() {
         let link = elem.querySelector("a").href;
         let title = elem.querySelector("a").title.trim();
 
-        elem.appendChild(pdfButton, elem);
-        elem.appendChild(zipButton, elem);
+        elem.append(pdfButton, zipButton);
 
         return [link, title];
     };
