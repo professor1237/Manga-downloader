@@ -6,13 +6,16 @@ function weebcentralF() {
     };
 
     templateFuncs.waitChaptersLoaded = function() {
-        return new Promise((resolve, reject) => {
-            function loop(){
+        return new Promise((resolve) => {
+            let attempts = 0;
+            function loop() {
                 let showAllChapters = document.querySelector("div#chapter-list > button");
                 if (showAllChapters === null) {
                     resolve(true);
+                } else if (attempts++ >= 120) {
+                    console.warn("WeebCentral chapter list did not finish expanding");
+                    resolve(false);
                 } else {
-                    // show hidden chapters
                     showAllChapters.click();
                     setTimeout(loop, 500);
                 }

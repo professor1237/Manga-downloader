@@ -13,7 +13,7 @@ Manga Downloader+ is a browser-based manga chapter downloader with an Android ap
   1. **Combined PDF** — puts the selected chapters into one PDF output (large batches may be split to reduce memory use).
   2. **ZIP per chapter** — creates a separate ZIP archive for each selected chapter.
   3. **Separate PDF per chapter** — creates an individual PDF for every selected chapter.
-- Provides download progress notifications through an Android foreground service.
+- Runs single-chapter and batch PDF/ZIP jobs through Android WorkManager with persistent image checkpoints and progress notifications.
 - Remembers browser tab URLs and the selected tab when the app is reopened.
 
 ## Supported websites
@@ -122,7 +122,7 @@ Android-specific development should be made on android-app unless a change is in
 
 - Extractors depend on third-party website structures and may stop working when those sites change.
 - Some chapters may fail because of missing images, blocked image hosts, login requirements or anti-bot checks.
-- Downloads and PDF generation still use the WebView-based extraction pipeline. The foreground service and wake lock improve continuity, but they cannot guarantee that work will continue if Android kills the app or its WebView renderer.
+- Chapter-list parsing and image URL discovery still run in the WebView. Once a single-chapter or batch job is queued, image transfer and PDF/ZIP generation run in WorkManager independently of the WebView. Very large PDFs can still use substantial memory because the Android PDF renderer assembles a complete chapter (or combined selection) before writing it.
 - Tab restoration saves tab URLs and the selected tab; it does not restore every page's scroll position or temporary page state.
 - Large downloads can still require substantial memory and storage. For very large selections, download fewer chapters at a time.
 

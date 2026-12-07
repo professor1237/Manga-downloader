@@ -5,6 +5,16 @@ on:
     branches: [main, android-app]
     paths:
       - 'app/**'
+      - 'Scripts/**'
+      - 'Styles/**'
+      - 'External/**'
+      - 'functions.js'
+      - 'index.js'
+      - 'option_store.js'
+      - 'manifest.json'
+      - 'options.html'
+      - 'options.js'
+      - 'sworker.js'
       - '*.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/android.yml'
