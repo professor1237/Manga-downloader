@@ -28,15 +28,20 @@ function mangafireF() {
         const waitForPageChange = (oldPage) => new Promise((resolve) => {
             let done = false;
             const finish = () => {
-                if (done) return;
+                if (done || activePage() === oldPage) return;
                 done = true;
                 observer.disconnect();
                 clearTimeout(timeout);
-                resolve(activePage() !== oldPage);
+                resolve(true);
             };
             const observer = new MutationObserver(finish);
             observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current"] });
-            const timeout = setTimeout(finish, 8000);
+            const timeout = setTimeout(() => {
+                if (done) return;
+                done = true;
+                observer.disconnect();
+                resolve(false);
+            }, 8000);
         });
 
         collectCurrentPage();
