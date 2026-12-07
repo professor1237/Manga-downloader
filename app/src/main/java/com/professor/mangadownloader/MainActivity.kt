@@ -205,7 +205,9 @@ class MainActivity : AppCompatActivity() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             val sub = assets.open("extractor/Scripts/mangafire_subframe.js")
                 .bufferedReader().use { it.readText() }
-            WebViewCompat.addDocumentStartJavaScript(web, sub, setOf("https://mangafire.to"))
+            WebViewCompat.addDocumentStartJavaScript(
+                web, sub, setOf("https://mangafire.to", "https://www.mangafire.to", "https://*.mangafire.to")
+            )
         }
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
