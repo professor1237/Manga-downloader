@@ -535,6 +535,7 @@ class MainActivity : AppCompatActivity() {
                 if (isSupportedHost(tab.host) && url != tab.injectedUrl) {
                     tab.injectedUrl = url
                     injectExtractor(tab)
+                    scheduleDownloadHint(tab, url)
                 }
             }
 
@@ -599,6 +600,27 @@ class MainActivity : AppCompatActivity() {
         } else parsed
         tab.manualHost = secureUri.host!!.lowercase()
         tab.webView.loadUrl(secureUri.toString())
+    }
+
+    // Download buttons only exist on a series page (next to the chapter list).
+    // If a supported site shows none after a few seconds, say why - once per site.
+    private val hintedHosts = mutableSetOf<String>()
+    private fun scheduleDownloadHint(tab: BrowserTab, url: String) {
+        val host = tab.host ?: return
+        uiHandler.postDelayed({
+            if (isFinishing || !tabs.contains(tab) || activeTab !== tab || tab.url != url) return@postDelayed
+            tab.webView.evaluateJavascript(
+                "(function(){return document.querySelector('#md-batch-download-button')?1:0})()"
+            ) { result ->
+                if (result == "0" && hintedHosts.add(host)) {
+                    Toast.makeText(
+                        this,
+                        "No download buttons yet. Open a series page (the chapter list). Still loading? Wait a few seconds.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }, 8000L)
     }
 
     private fun injectExtractor(tab: BrowserTab) {
