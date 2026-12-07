@@ -414,7 +414,7 @@ async function embedImages(pdfButton, zipButton, type, half = false) {
     if (!pagesNum) {
         button.textContent = "no Images";
         alert("No images were found for " + button.title.trim());
-        downloadFinished(pdfButton, zipButton);
+        downloadFinished(pdfButton, zipButton, false);
         return;
     }
 
@@ -503,6 +503,8 @@ async function embedImages(pdfButton, zipButton, type, half = false) {
 }
 
 async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,progressBar){
+    // Ignore duplicate taps before opening another foreground download session.
+    if (pdfButtonBatch.down) return;
     await startNativeDownload(type === 1 ? "Preparing combined manga PDF" :
         type === 3 ? "Downloading separate chapter PDFs" : "Downloading chapter ZIP files");
     // PDF batch downloads are intentionally merged into ONE PDF.
@@ -519,10 +521,7 @@ async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,p
     progressBar.style.width = "0%";
     progressBar.textContent = "0%";
     progressBar.failedChapters = [];
-    // check if user currently downloading 
-    if(pdfButtonBatch.down){
-        return;
-    }
+    // The duplicate-tap guard ran before the native session was started.
     pdfButtonBatch.down = true;
     zipButtonBatch.down = true;
     // array to hold function to run them as a queue
@@ -1035,8 +1034,8 @@ async function downloadFile(body, filename, extension) {
     }
 }
 
-function downloadFinished(pdfButton,zipButton){
-    finishNativeDownload();
+function downloadFinished(pdfButton,zipButton,finishNative = true){
+    if (finishNative) finishNativeDownload();
     zipButton.removeAttribute("disabled");
     zipButton.textContent = "zip";
     pdfButton.removeAttribute("disabled");
