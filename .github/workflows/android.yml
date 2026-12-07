@@ -69,6 +69,9 @@ jobs:
         shell: bash
         run: |
           find app/src/main/assets/extractor -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+          for f in functions.js index.js options.js sworker.js; do
+            node --check "$f"
+          done
 
       - name: Assemble signed debug APK
         run: gradle assembleDebug
