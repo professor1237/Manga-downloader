@@ -5,6 +5,7 @@ if (typeof browser == "undefined") {
 }
 
 let rateLimitHostTimes = { };
+let nativeDownloadActive = false;
 
 // check image bytes if it's a Jpeg
 function isJPEG(data){
@@ -271,13 +272,22 @@ let activePrefetchWindow = null;
 // progress bar follows images as they FINISH downloading (any order);
 async function startNativeDownload(title) {
     if (!window.MangaNativeBridge) return;
+    nativeDownloadActive = true;
     try {
         await window.MangaNativeBridge.send("startDownload", {
             title: String(title || "Downloading manga").slice(0, 120)
         });
     } catch (error) {
+        nativeDownloadActive = false;
         console.log("Unable to start Android background download service: " + error);
     }
+}
+function finishNativeDownload() {
+    if (!nativeDownloadActive || !window.MangaNativeBridge) return;
+    nativeDownloadActive = false;
+    window.MangaNativeBridge.send("finishDownload", {}).catch(error =>
+        console.log("Unable to finish Android download service: " + error)
+    );
 }
 function makeFetchProgress(progressBar) {
     return () => {
@@ -287,6 +297,7 @@ function makeFetchProgress(progressBar) {
         progressBar.style.width = pct.toFixed(2) + "%";
         progressBar.textContent = pct.toFixed(2) + "%";
         if (window.MangaNativeBridge) {
+            nativeDownloadActive = true;
             window.MangaNativeBridge.send("reportProgress", {
                 progress: Math.min(99, Math.round(pct)),
                 detail: "Downloading manga pages (" + progressBar.fetchedNum + "/" + total + ")"
@@ -420,6 +431,7 @@ async function embedImages(pdfButton, zipButton, type, half = false) {
         const pct = half ? (fetchedCount * 50 / pagesNum) + 50 : fetchedCount * 100 / pagesNum;
         button.textContent = parseInt(pct, 10) + "%";
         if (window.MangaNativeBridge) {
+            nativeDownloadActive = true;
             window.MangaNativeBridge.send("reportProgress", {
                 progress: Math.min(99, Math.round(pct)),
                 detail: "Downloading " + button.title.trim() + " (" + fetchedCount + "/" + pagesNum + " pages)"
@@ -996,6 +1008,7 @@ function downloadFile(body, filename, extension) {
 }
 
 function downloadFinished(pdfButton,zipButton){
+    finishNativeDownload();
     zipButton.removeAttribute("disabled");
     zipButton.textContent = "zip";
     pdfButton.removeAttribute("disabled");
@@ -1005,6 +1018,7 @@ function downloadFinished(pdfButton,zipButton){
 }
 
 function batchDownloadFinished(pdfButtonBatch,zipButtonBatch,chapterList,progressBar){
+    finishNativeDownload();
     pdfButtonBatch.removeAttribute("disabled");
     zipButtonBatch.removeAttribute("disabled");
     chapterList.removeAttribute("disabled");
