@@ -6,8 +6,10 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.os.Build
 import android.provider.MediaStore
@@ -201,7 +203,13 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             if (!image.isFile || image.length() == 0L) {
                 val part = File(folder, "$pageIndex.part")
                 try {
-                    fetch(urls.getString(pageIndex), referrer, userAgent, part)
+                    val imageUrl = urls.getString(pageIndex)
+                    fetch(imageUrl, referrer, userAgent, part)
+                    if (imageUrl.contains("cspiclink")) {
+                        val maps = chapter.optJSONObject("xformMaps")
+                            ?: throw IllegalStateException("Mangago image transformation data is missing")
+                        transformMangagoImage(part, imageUrl, maps)
+                    }
                     if (!part.renameTo(image)) throw IOException("Unable to checkpoint downloaded page")
                 } finally {
                     part.delete()
@@ -305,6 +313,58 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             }
         }
         throw IOException("Unable to complete image request")
+    }
+
+    private fun transformMangagoImage(file: File, imageUrl: String, maps: JSONObject) {
+        var map = maps.optString("default")
+        val keys = maps.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key != "default" && imageUrl.contains(key)) {
+                map = maps.optString(key)
+            }
+        }
+        val positions = map.split("a").mapNotNull { it.toIntOrNull() }
+        require(positions.size == 81 && positions.all { it in 0..80 }) {
+            "Invalid Mangago image transformation map"
+        }
+
+        val source = BitmapFactory.decodeFile(file.absolutePath)
+            ?: throw IllegalStateException("Unable to decode Mangago image")
+        val transformed = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(transformed)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+            for (x in 0 until 9) {
+                for (y in 0 until 9) {
+                    val destination = positions[y * 9 + x]
+                    val dx = destination % 9
+                    val dy = destination / 9
+                    val sourceRect = Rect(
+                        x * source.width / 9,
+                        y * source.height / 9,
+                        (x + 1) * source.width / 9,
+                        (y + 1) * source.height / 9
+                    )
+                    val destinationRect = RectF(
+                        dx * transformed.width / 9f,
+                        dy * transformed.height / 9f,
+                        (dx + 1) * transformed.width / 9f,
+                        (dy + 1) * transformed.height / 9f
+                    )
+                    canvas.drawBitmap(source, sourceRect, destinationRect, paint)
+                }
+            }
+            FileOutputStream(file, false).use { output ->
+                if (!transformed.compress(Bitmap.CompressFormat.JPEG, 92, output)) {
+                    throw IOException("Unable to encode transformed Mangago image")
+                }
+                output.fd.sync()
+            }
+        } finally {
+            source.recycle()
+            transformed.recycle()
+        }
     }
 
     private fun makeZip(chapter: JSONObject, folder: File, output: File) {

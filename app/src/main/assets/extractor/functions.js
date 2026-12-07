@@ -510,7 +510,12 @@ async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,p
         const selected = Array.from(chapterList.selectedOptions);
         if (!selected.length) { pdfButtonBatch.starting = false; alert("Select at least one chapter."); return; }
         if (type === 1) selected.sort((a,b) => naturalChapterCompare(a.value,b.value));
-        const chapters = selected.map(ch => ({title:String(ch.value || ch.textContent || "Chapter"),referrer:String(ch.ref || location.href),urls:Array.from(ch.imgs || []).map(String)}));
+        const chapters = selected.map(ch => ({
+            title:String(ch.value || ch.textContent || "Chapter"),
+            referrer:String(ch.ref || location.href),
+            urls:Array.from(ch.imgs || []).map(String),
+            xformMaps:ch.imgs && ch.imgs.xformMaps ? ch.imgs.xformMaps : null
+        }));
         try {
             await window.MangaNativeBridge.send("enqueueBatch", {mode:type,chapters});
             pdfButtonBatch.down = zipButtonBatch.down = true;

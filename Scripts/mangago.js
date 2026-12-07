@@ -165,6 +165,7 @@ function mangagoF() {
             if (!xform_maps) {
                 throw "Couldn't find image transformation maps";
             }
+            urls.xformMaps = xform_maps;
             urls.xform = (url, imageBytes) => xformImage(url, imageBytes, xform_maps);
         }
 
