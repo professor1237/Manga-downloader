@@ -186,7 +186,7 @@ function mangafireF() {
         return new Promise((resolve, reject) => {
             const iframe = document.createElement("iframe");
             // Keep a real viewport so IntersectionObserver and native lazy-loading work.
-            iframe.style.cssText = "position:fixed;left:-110vw;top:0;width:100vw;height:100vh;opacity:0;pointer-events:none;z-index:-1;border:0";
+            iframe.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;opacity:0;pointer-events:none;z-index:-1;border:0";
             let observer = null;
             let finished = false;
             const timeout = setTimeout(() => finish(new Error("Timed out scanning MangaFire reader pages")), 180000);
@@ -223,7 +223,8 @@ function mangafireF() {
                     const img = page.querySelector("img.reader-page__image");
                     const url = imageUrl(img, chapterUrl);
                     if (!url) continue;
-                    const index = Number(page.getAttribute("data-index"));
+                    const rawIndex = page.getAttribute("data-index");
+                    const index = rawIndex === null ? Number.NaN : Number(rawIndex);
                     const alt = img.getAttribute("alt") || "";
                     const altMatch = alt.match(/\bpage\s*(\d+)\b/i);
                     const key = Number.isFinite(index) ? index + 1 : (altMatch ? Number(altMatch[1]) : pages.size + 1);
