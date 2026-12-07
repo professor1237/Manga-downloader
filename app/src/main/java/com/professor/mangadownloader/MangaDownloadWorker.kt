@@ -1,102 +1,429 @@
 package com.professor.mangadownloader
-import android.app.*
-import android.content.*
-import android.graphics.*
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
 import android.os.Build
 import android.provider.MediaStore
 import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
-import androidx.work.*
-import kotlinx.coroutines.*
+import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
-import java.io.*
-import java.net.*
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.InetAddress
-import java.util.zip.*
+import java.net.URL
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
-class MangaDownloadWorker(c:Context,p:WorkerParameters):CoroutineWorker(c,p){
- companion object{private const val CHANNEL="manga_native_downloads";private const val NOTIFY=704;private const val MAX_IMAGE=32*1024*1024}
- override suspend fun doWork():Result=withContext(Dispatchers.IO){
-  val id=inputData.getString("jobId")?:return@withContext Result.failure()
-  val dao=MangaDatabase.get(applicationContext).jobs();val record=dao.get(id)?:return@withContext Result.failure()
-  val job=JSONObject(record.payload);val mode=job.optInt("mode",1);val chapters=job.getJSONArray("chapters")
-  val total=record.totalImages.coerceAtLeast(1);val root=File(applicationContext.filesDir,"download-cache/"+id).apply{mkdirs()}
-  try{
-   dao.setState(id,"running",null);setForeground(notification("Preparing download",0,total));var done=0
-   for(ci in 0 until chapters.length()){
-    active();val ch=chapters.getJSONObject(ci);val urls=ch.getJSONArray("urls");val ref=ch.getString("referrer");https(ref)
-    val folder=File(root,ci.toString()).apply{mkdirs()}
-    for(pi in 0 until urls.length()){
-     active();val image=File(folder,pi.toString()+".img")
-     if(!image.isFile||image.length()==0L){val part=File(folder,pi.toString()+".part");try{fetch(urls.getString(pi),ref,job.optString("userAgent"),part);if(!part.renameTo(image))throw IOException("Unable to checkpoint page")}finally{part.delete()}}
-     done++;dao.checkpoint(id,ci,pi+1,done);setForeground(notification("Downloading "+ch.optString("title")+" ("+done+"/"+total+")",done,total))
+class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
+    CoroutineWorker(context, parameters) {
+
+    companion object {
+        private const val CHANNEL = "manga_native_downloads"
+        private const val NOTIFY = 704
+        private const val MAX_IMAGE_BYTES = 32 * 1024 * 1024
+        private const val PDF_PAGE_WIDTH = 1000
+        private const val MAX_DECODE_PIXELS = 10_000_000L
     }
-   }
-   if(mode==1){val out=File(root,"combined.tmp");makePdf(chapters,root,out,null);publish(out,"Manga-Collection.pdf","application/pdf")}
-   else for(ci in 0 until chapters.length()){
-    active();val ch=chapters.getJSONObject(ci);val name=safe(ch.optString("title","Chapter "+(ci+1)));val out=File(root,ci.toString()+".tmp")
-    if(mode==2)makeZip(ch,File(root,ci.toString()),out) else makePdf(null,root,out,ci)
-    publish(out,if(mode==2)name+".zip" else name+".pdf",if(mode==2)"application/zip" else "application/pdf")
-   }
-   dao.setState(id,"completed",null);root.deleteRecursively()
-   manager().notify(NOTIFY+1,NotificationCompat.Builder(applicationContext,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle("Manga Downloader+").setContentText("Download completed").setAutoCancel(true).build())
-   Result.success()
-  }catch(e:CancellationException){throw e}
-  catch(e:IOException){if(runAttemptCount<5){dao.setState(id,"retrying",e.message);Result.retry()}else{dao.setState(id,"failed",e.message);failure(e);Result.failure()}}
-  catch(e:Exception){dao.setState(id,"failed",e.message?: "Download failed");failure(e);Result.failure()}
- }
- private fun active(){if(isStopped)throw CancellationException("Work stopped")}
- private fun https(s:String):URL {
-  val u=URL(s)
-  require(u.protocol=="https"&&u.userInfo==null){"Only HTTPS URLs are allowed"}
-  val addresses=InetAddress.getAllByName(u.host)
-  require(addresses.isNotEmpty() && addresses.all { a ->
-   !a.isAnyLocalAddress && !a.isLoopbackAddress && !a.isLinkLocalAddress &&
-   !a.isSiteLocalAddress && !a.isMulticastAddress &&
-   !(a.address.size==16 && (a.address[0].toInt() and 0xFE)==0xFC)
-  }){"Private or local image host blocked"}
-  return u
- }
- private fun fetch(raw:String,ref:String,agent:String,out:File){
-  var url=https(raw);https(ref)
-  for(r in 0..5){
-   val c=url.openConnection() as HttpURLConnection
-   try{
-    c.instanceFollowRedirects=false;c.connectTimeout=20000;c.readTimeout=30000;c.setRequestProperty("User-Agent",agent);c.setRequestProperty("Referer",ref)
-    CookieManager.getInstance().getCookie(url.toString())?.let{c.setRequestProperty("Cookie",it)}
-    val code=c.responseCode
-    if(code in 300..399){if(r==5)throw IOException("Too many redirects");url=https(URL(url,c.getHeaderField("Location")?:throw IOException("Missing redirect")).toString());continue}
-    if(code==429||code==408||code>=500){c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(1,60)?.let{Thread.sleep(it*1000)};throw IOException("Temporary image server response HTTP "+code)}
-    if(code !in 200..299)throw IllegalStateException("Image server returned HTTP "+code)
-    if(c.contentLengthLong>MAX_IMAGE)throw IllegalStateException("Image exceeds 32 MB")
-    FileOutputStream(out).use{o->c.inputStream.use{i->val b=ByteArray(16384);var n=0;while(true){val k=i.read(b);if(k<0)break;n+=k;if(n>MAX_IMAGE)throw IllegalStateException("Image exceeds 32 MB");o.write(b,0,k)};o.fd.sync()}}
-    if(out.length()==0L)throw IOException("Empty image");return
-   }finally{c.disconnect()}
-  };throw IOException("Image request failed")
- }
- private fun makeZip(ch:JSONObject,folder:File,out:File){val urls=ch.getJSONArray("urls");ZipOutputStream(FileOutputStream(out)).use{z->for(i in 0 until urls.length()){active();val f=File(folder,i.toString()+".img");if(!f.isFile)throw IOException("Missing page; refusing partial ZIP");z.putNextEntry(ZipEntry((i+1).toString().padStart(urls.length().toString().length,'0')+extension(f)));f.inputStream().use{it.copyTo(z)};z.closeEntry()}}}
- private fun extension(f:File):String{val b=f.inputStream().use{ByteArray(12).also{a->it.read(a)}};return when{b[0]==0x89.toByte()&&b[1]==0x50.toByte()->".png";b[0]==0xff.toByte()&&b[1]==0xd8.toByte()->".jpg";String(b,0,4)=="RIFF"&&String(b,8,4)=="WEBP"->".webp";String(b,0,3)=="GIF"->".gif";else->".img"}}
- private fun makePdf(chapters:org.json.JSONArray?,root:File,out:File,only:Int?){val d=PdfDocument();try{val first=only?:0;val last=only?:((chapters?.length()?:0)-1);var number=1
-  for(ci in first..last){val ch=chapters?.getJSONObject(ci);val count=ch?.getJSONArray("urls")?.length()?:File(root,ci.toString()).listFiles()?.count{it.extension=="img"}?:0
-   for(pi in 0 until count){active();val f=File(root,ci.toString()+"/"+pi+".img");if(!f.isFile)throw IOException("Missing page; refusing partial PDF");val bytes=f.readBytes();val bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.size)?:throw IllegalStateException("Unsupported image")
-    try{val w=1000;val h=(bmp.height.toDouble()*w/bmp.width).toInt().coerceIn(1,14000);val p=d.startPage(PdfDocument.PageInfo.Builder(w,h,number++).create());p.canvas.drawBitmap(bmp,null,Rect(0,0,w,h),Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG));d.finishPage(p)}finally{bmp.recycle()}
-   }
-  };FileOutputStream(out).use{d.writeTo(it);it.fd.sync()}
- }finally{d.close()}}
- private fun publish(src:File,name:String,mime:String){if(!src.isFile||src.length()==0L)throw IOException("Empty output")
-  val v=ContentValues().apply{put(MediaStore.Downloads.DISPLAY_NAME,name);put(MediaStore.Downloads.MIME_TYPE,mime);put(MediaStore.Downloads.RELATIVE_PATH,"Download/Manga Downloader");put(MediaStore.Downloads.IS_PENDING,1)}
-  val uri=applicationContext.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,v)?:throw IOException("Cannot create output")
-  try{val size=applicationContext.contentResolver.openOutputStream(uri)?.use{o->src.inputStream().use{it.copyTo(o)};src.length()}?:throw IOException("Cannot write output")
-   if(size!=src.length())throw IOException("Output verification failed")
-   if(applicationContext.contentResolver.update(uri,ContentValues().apply{put(MediaStore.Downloads.IS_PENDING,0)},null,null)<=0)throw IOException("Cannot finalize output")
-  }catch(e:Exception){applicationContext.contentResolver.delete(uri,null,null);throw e}finally{src.delete()}
- }
- private fun notification(s:String,p:Int,t:Int):ForegroundInfo{val m=manager();if(Build.VERSION.SDK_INT>=26)m.createNotificationChannel(NotificationChannel(CHANNEL,"Background manga downloads",NotificationManager.IMPORTANCE_LOW))
-  val n=NotificationCompat.Builder(applicationContext,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Manga Downloader+").setContentText(s).setProgress(t,p.coerceIn(0,t),false).setOngoing(true).setOnlyAlertOnce(true).build();return ForegroundInfo(NOTIFY,n)}
- private fun failure(e:Exception){manager().notify(NOTIFY+1,NotificationCompat.Builder(applicationContext,CHANNEL).setSmallIcon(android.R.drawable.stat_notify_error).setContentTitle("Manga download failed").setContentText(e.message?.take(100)?: "Retry from the app").setAutoCancel(true).build())}
- private fun manager()=applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
- private fun safe(s:String)=s.replace(Regex("[^a-zA-Z0-9._ -]"),"_").take(80).ifBlank{"Chapter"}
+
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val id = inputData.getString("jobId") ?: return@withContext Result.failure()
+        val dao = MangaDatabase.get(applicationContext).jobs()
+        val record = dao.get(id) ?: return@withContext Result.failure()
+        val job = JSONObject(record.payload)
+        val mode = job.optInt("mode", 1)
+        val chapters = job.getJSONArray("chapters")
+        val total = record.totalImages.coerceAtLeast(1)
+        val root = File(applicationContext.filesDir, "download-cache/$id").apply { mkdirs() }
+
+        if (mode !in 1..3 || chapters.length() == 0) {
+            dao.setState(id, "failed", "Invalid download request")
+            return@withContext Result.failure()
+        }
+
+        try {
+            dao.setState(id, "running", null)
+            setForeground(notification("Preparing download", record.completedImages, total))
+            var done = record.completedImages
+
+            if (mode == 1) {
+                // A combined PDF needs all chapters before it can be finalized.
+                for (chapterIndex in 0 until chapters.length()) {
+                    done = downloadChapter(
+                        id, chapters, chapterIndex, root, job.optString("userAgent"),
+                        record, done, total
+                    )
+                }
+                active()
+                val output = File(root, "combined.tmp")
+                makePdf(chapters, root, output, null)
+                publish(output, "Manga-Collection.pdf", "application/pdf")
+            } else {
+                // Separate PDFs and chapter ZIPs are finalized one chapter at a time.
+                // Completed chapters are published and their image cache is deleted
+                // before the next chapter starts, keeping disk and memory use bounded.
+                val firstChapter = record.chapterIndex.coerceIn(0, chapters.length())
+                for (chapterIndex in firstChapter until chapters.length()) {
+                    active()
+                    val chapter = chapters.getJSONObject(chapterIndex)
+                    done = downloadChapter(
+                        id, chapters, chapterIndex, root, job.optString("userAgent"),
+                        record, done, total
+                    )
+
+                    active()
+                    val title = safe(chapter.optString("title", "Chapter ${chapterIndex + 1}"))
+                    val chapterFolder = File(root, chapterIndex.toString())
+                    val output = File(root, "$chapterIndex.tmp")
+                    if (mode == 2) {
+                        makeZip(chapter, chapterFolder, output)
+                        publish(output, "$title.zip", "application/zip")
+                    } else {
+                        makePdf(null, root, output, chapterIndex)
+                        publish(output, "$title.pdf", "application/pdf")
+                    }
+
+                    // Persist the completed-chapter boundary before removing its cache.
+                    dao.checkpoint(id, chapterIndex + 1, 0, done)
+                    chapterFolder.deleteRecursively()
+                    setForeground(notification("Saved $title (${chapterIndex + 1}/${chapters.length()} chapters)", done, total))
+                }
+            }
+
+            dao.setState(id, "completed", null)
+            root.deleteRecursively()
+            manager().notify(
+                NOTIFY + 1,
+                NotificationCompat.Builder(applicationContext, CHANNEL)
+                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle("Manga Downloader+")
+                    .setContentText("Download completed")
+                    .setAutoCancel(true)
+                    .build()
+            )
+            Result.success()
+        } catch (error: CancellationException) {
+            // Keep checkpoints and cached pages so WorkManager/user recovery can resume.
+            throw error
+        } catch (error: IOException) {
+            if (runAttemptCount < 5) {
+                dao.setState(id, "retrying", error.message)
+                Result.retry()
+            } else {
+                dao.setState(id, "failed", error.message)
+                failure(error)
+                Result.failure()
+            }
+        } catch (error: Exception) {
+            dao.setState(id, "failed", error.message ?: "Download failed")
+            failure(error)
+            Result.failure()
+        }
+    }
+
+    private suspend fun downloadChapter(
+        id: String,
+        chapters: JSONArray,
+        chapterIndex: Int,
+        root: File,
+        userAgent: String,
+        initialRecord: DownloadJobEntity,
+        startingDone: Int,
+        total: Int
+    ): Int {
+        active()
+        val chapter = chapters.getJSONObject(chapterIndex)
+        val urls = chapter.getJSONArray("urls")
+        val referrer = chapter.getString("referrer")
+        https(referrer)
+        val folder = File(root, chapterIndex.toString()).apply { mkdirs() }
+        var done = startingDone
+
+        for (pageIndex in 0 until urls.length()) {
+            active()
+            val image = File(folder, "$pageIndex.img")
+            if (!image.isFile || image.length() == 0L) {
+                val part = File(folder, "$pageIndex.part")
+                try {
+                    fetch(urls.getString(pageIndex), referrer, userAgent, part)
+                    if (!part.renameTo(image)) throw IOException("Unable to checkpoint downloaded page")
+                } finally {
+                    part.delete()
+                }
+            }
+
+            // Do not count pages already represented by the persisted checkpoint.
+            // A file present just before a process death but not yet checkpointed
+            // is reconciled here and added exactly once.
+            val wasCheckpointed = chapterIndex < initialRecord.chapterIndex ||
+                (chapterIndex == initialRecord.chapterIndex && pageIndex < initialRecord.imageIndex)
+            if (!wasCheckpointed) {
+                done++
+                MangaDatabase.get(applicationContext).jobs()
+                    .checkpoint(id, chapterIndex, pageIndex + 1, done)
+            }
+            setForeground(
+                notification(
+                    "Downloading ${chapter.optString("title", "chapter")} (${pageIndex + 1}/${urls.length()})",
+                    done,
+                    total
+                )
+            )
+        }
+        return done
+    }
+
+    private fun active() {
+        if (isStopped) throw CancellationException("Download stopped")
+    }
+
+    private fun https(value: String): URL {
+        val url = URL(value)
+        require(url.protocol == "https" && url.userInfo == null) {
+            "Only HTTPS download URLs are allowed"
+        }
+        val addresses = InetAddress.getAllByName(url.host)
+        require(addresses.isNotEmpty() && addresses.all { address ->
+            !address.isAnyLocalAddress && !address.isLoopbackAddress &&
+                !address.isLinkLocalAddress && !address.isSiteLocalAddress &&
+                !address.isMulticastAddress &&
+                !(address.address.size == 16 && (address.address[0].toInt() and 0xFE) == 0xFC)
+        }) { "Private or local image host blocked" }
+        return url
+    }
+
+    private fun fetch(raw: String, referrer: String, userAgent: String, output: File) {
+        var url = https(raw)
+        https(referrer)
+
+        for (redirect in 0..5) {
+            val connection = url.openConnection() as HttpURLConnection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 20_000
+                connection.readTimeout = 30_000
+                connection.setRequestProperty("User-Agent", userAgent)
+                connection.setRequestProperty("Referer", referrer)
+                CookieManager.getInstance().getCookie(url.toString())?.let {
+                    connection.setRequestProperty("Cookie", it)
+                }
+
+                val status = connection.responseCode
+                if (status in 300..399) {
+                    if (redirect == 5) throw IOException("Too many image redirects")
+                    val location = connection.getHeaderField("Location")
+                        ?: throw IOException("Image redirect destination missing")
+                    url = https(URL(url, location).toString())
+                    continue
+                }
+                if (status == 408 || status == 429 || status >= 500) {
+                    connection.getHeaderField("Retry-After")?.toLongOrNull()
+                        ?.coerceIn(1, 60)?.let { Thread.sleep(it * 1000) }
+                    throw IOException("Temporary image server response HTTP $status")
+                }
+                if (status !in 200..299) {
+                    throw IllegalStateException("Image server returned HTTP $status")
+                }
+                if (connection.contentLengthLong > MAX_IMAGE_BYTES) {
+                    throw IllegalStateException("Image exceeds 32 MB")
+                }
+
+                FileOutputStream(output).use { file ->
+                    connection.inputStream.use { input ->
+                        val buffer = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > MAX_IMAGE_BYTES) throw IllegalStateException("Image exceeds 32 MB")
+                            file.write(buffer, 0, count)
+                        }
+                    }
+                    file.fd.sync()
+                }
+                if (output.length() == 0L) throw IOException("Empty image response")
+                return
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw IOException("Unable to complete image request")
+    }
+
+    private fun makeZip(chapter: JSONObject, folder: File, output: File) {
+        val urls = chapter.getJSONArray("urls")
+        ZipOutputStream(FileOutputStream(output)).use { zip ->
+            for (index in 0 until urls.length()) {
+                active()
+                val image = File(folder, "$index.img")
+                if (!image.isFile) throw IOException("Missing page; refusing to create a partial ZIP")
+                val number = (index + 1).toString().padStart(urls.length().toString().length, '0')
+                zip.putNextEntry(ZipEntry(number + imageExtension(image)))
+                image.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+    }
+
+    private fun imageExtension(file: File): String {
+        val header = ByteArray(12)
+        file.inputStream().use { it.read(header) }
+        return when {
+            header[0] == 0x89.toByte() && header[1] == 0x50.toByte() -> ".png"
+            header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte() -> ".jpg"
+            String(header, 0, 4) == "RIFF" && String(header, 8, 4) == "WEBP" -> ".webp"
+            String(header, 0, 3) == "GIF" -> ".gif"
+            else -> ".img"
+        }
+    }
+
+    private fun makePdf(chapters: JSONArray?, root: File, output: File, onlyChapter: Int?) {
+        val document = PdfDocument()
+        try {
+            val first = onlyChapter ?: 0
+            val last = onlyChapter ?: ((chapters?.length() ?: 0) - 1)
+            var pageNumber = 1
+
+            for (chapterIndex in first..last) {
+                val chapter = chapters?.getJSONObject(chapterIndex)
+                val pageCount = chapter?.getJSONArray("urls")?.length()
+                    ?: File(root, chapterIndex.toString()).listFiles()
+                        ?.count { it.extension == "img" } ?: 0
+
+                for (pageIndex in 0 until pageCount) {
+                    active()
+                    val imageFile = File(root, "$chapterIndex/$pageIndex.img")
+                    if (!imageFile.isFile) throw IOException("Missing page; refusing to create a partial PDF")
+
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(imageFile.absolutePath, bounds)
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                        throw IllegalStateException("Unsupported or corrupt image page ${pageIndex + 1}")
+                    }
+
+                    var sample = 1
+                    while ((bounds.outWidth / sample) * (bounds.outHeight / sample) > MAX_DECODE_PIXELS ||
+                        bounds.outWidth / sample > PDF_PAGE_WIDTH * 2
+                    ) {
+                        sample *= 2
+                    }
+                    val options = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    val bitmap = BitmapFactory.decodeFile(imageFile.absolutePath, options)
+                        ?: throw IllegalStateException("Unable to decode image page ${pageIndex + 1}")
+
+                    try {
+                        val height = (bitmap.height.toDouble() * PDF_PAGE_WIDTH / bitmap.width)
+                            .toInt().coerceIn(1, 14_000)
+                        val page = document.startPage(
+                            PdfDocument.PageInfo.Builder(PDF_PAGE_WIDTH, height, pageNumber++).create()
+                        )
+                        page.canvas.drawBitmap(
+                            bitmap,
+                            null,
+                            Rect(0, 0, PDF_PAGE_WIDTH, height),
+                            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                        )
+                        document.finishPage(page)
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            }
+
+            FileOutputStream(output).use { stream ->
+                document.writeTo(stream)
+                stream.fd.sync()
+            }
+        } finally {
+            document.close()
+        }
+    }
+
+    private fun publish(source: File, name: String, mimeType: String) {
+        if (!source.isFile || source.length() == 0L) throw IOException("Empty output file")
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, mimeType)
+            put(MediaStore.Downloads.RELATIVE_PATH, "Download/Manga Downloader")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = applicationContext.contentResolver.insert(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
+        ) ?: throw IOException("Unable to create output file")
+
+        try {
+            val copied = applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
+                source.inputStream().use { it.copyTo(output) }
+                source.length()
+            } ?: throw IOException("Unable to write output file")
+            if (copied != source.length()) throw IOException("Output verification failed")
+            val updated = applicationContext.contentResolver.update(
+                uri,
+                ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) },
+                null,
+                null
+            )
+            if (updated <= 0) throw IOException("Unable to finalize output file")
+        } catch (error: Exception) {
+            applicationContext.contentResolver.delete(uri, null, null)
+            throw error
+        } finally {
+            source.delete()
+        }
+    }
+
+    private fun notification(title: String, progress: Int, total: Int): ForegroundInfo {
+        val notificationManager = manager()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notificationManager.createNotificationChannel(
+                NotificationChannel(CHANNEL, "Background manga downloads", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Manga Downloader+")
+            .setContentText(title)
+            .setProgress(total, progress.coerceIn(0, total), false)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        return ForegroundInfo(NOTIFY, notification)
+    }
+
+    private fun failure(error: Exception) {
+        manager().notify(
+            NOTIFY + 1,
+            NotificationCompat.Builder(applicationContext, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle("Manga download failed")
+                .setContentText(error.message?.take(100) ?: "Retry from the app")
+                .setAutoCancel(true)
+                .build()
+        )
+    }
+
+    private fun manager() =
+        applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    private fun safe(value: String) =
+        value.replace(Regex("[^a-zA-Z0-9._ -]"), "_").take(80).ifBlank { "Chapter" }
 }
