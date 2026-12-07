@@ -81,52 +81,69 @@ function mangafireF() {
         return [link, title];
     };
 
-    let pageListUrlCache = {};
-
-    function getImageListUrl(chapterUrl) {
+    // Current MangaFire reader pages render their page images in the DOM.
+    // Read those images from a same-origin hidden chapter frame instead of
+    // relying on the older postMessage image-list endpoint.
+    function getReaderImageUrls(chapterUrl) {
         return new Promise((resolve, reject) => {
-            if (chapterUrl in pageListUrlCache) {
-                resolve(pageListUrlCache[chapterUrl]);
-                return;
+            const iframe = document.createElement("iframe");
+            iframe.style.cssText = "display:none;width:0;height:0;border:0";
+            const timeout = setTimeout(() => finish(new Error("Timed out loading MangaFire chapter images")), 30000);
+            let observer = null;
+            let settleTimer = null;
+            let lastCount = 0;
+
+            function finish(error, urls) {
+                clearTimeout(timeout);
+                clearTimeout(settleTimer);
+                if (observer) observer.disconnect();
+                window.removeEventListener("message", onMessage);
+                if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+                if (error) reject(error);
+                else resolve(urls);
             }
 
-            let iframe;
-            let tid = setTimeout(() => {
-                if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
-                window.removeEventListener("message", handleMessage);
-                reject("Timeout determining image list URL");
-            }, 30000);
-
-            let iframeUrl = new URL(chapterUrl, window.location.href);
-            iframeUrl.hash = "#7d093b4b-ad4c-4790-b0bf-3063fd4c8f67:" + window.location.origin;
-            iframe = document.createElement("iframe");
-            iframe.src = iframeUrl.href;
-            iframe.style.display = "none";
-
-            function handleMessage(event) {
-                if (event.origin !== iframeUrl.origin || event.source !== iframe.contentWindow ||
-                    !event.data || event.data.ident !== "7d093b4b-ad4c-4790-b0bf-3063fd4c8f67") return;
-                if (event.data.cmd === "done") {
-                    clearTimeout(tid);
-                    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-                    window.removeEventListener("message", handleMessage);
-                    pageListUrlCache[chapterUrl] = event.data.result;
-                    resolve(event.data.result);
+            // The chapter frame is same-origin; no cross-origin message bridge
+            // is needed to inspect the reader's image elements.
+            function collectWhenReady() {
+                let doc;
+                try { doc = iframe.contentDocument; } catch (error) { finish(error); return; }
+                if (!doc || !doc.documentElement) return;
+                const collect = () => {
+                    const images = Array.from(doc.querySelectorAll("img.reader-page__image"));
+                    const urls = images.map(img => img.currentSrc || img.src || img.getAttribute("src"))
+                        .filter(Boolean)
+                        .map(url => new URL(url, chapterUrl).href);
+                    if (urls.length > 0) {
+                        if (urls.length !== lastCount) {
+                            lastCount = urls.length;
+                            clearTimeout(settleTimer);
+                        }
+                        settleTimer = setTimeout(() => finish(null, urls), 1000);
+                    }
+                };
+                if (!observer) {
+                    observer = new MutationObserver(collect);
+                    observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
                 }
+                collect();
             }
-            window.addEventListener("message", handleMessage);
+
+            function onMessage(event) {
+                // Intentionally no-op: retained only to ensure cleanup on all exits.
+            }
+
+            iframe.addEventListener("load", collectWhenReady);
+            iframe.src = new URL(chapterUrl, window.location.href).href;
             document.body.appendChild(iframe);
         });
     }
 
     templateFuncs.getChapterImageUrls = function(chapterUrl, buttonGroup, reportProgress) {
         reportProgress(0);
-        return getImageListUrl(chapterUrl).then((url) => {
-            reportProgress(0.5);
-            return fetchText(url, chapterUrl).then((text) => {
-                const parsed = JSON.parse(text);
-                return parsed.data.pages.map(page => page.url);
-            });
+        return getReaderImageUrls(chapterUrl).then((urls) => {
+            reportProgress(1);
+            return urls;
         });
     };
 
