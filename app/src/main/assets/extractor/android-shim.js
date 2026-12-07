@@ -1,4 +1,5 @@
 (function(){
+  const listeners=[];
   const pending=new Map();let nextId=1;
   const nativeBridge=window.MangaNative;
   const bridge={
