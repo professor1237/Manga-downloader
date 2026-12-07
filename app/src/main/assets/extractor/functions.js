@@ -76,7 +76,7 @@ function imageToJpeg(imageBytes) {
 // PDF output can retain every embedded image until serialization. Downscale each
 // page before embedding so a modest chapter cannot exhaust Android WebView memory.
 // ZIP output deliberately keeps the original image bytes.
-async function imageToPdfJpeg(imageBytes, maxDimension = 1800) {
+async function imageToPdfJpeg(imageBytes, maxDimension = 4000, quality = 0.95) {
     const bitmap = await createImageBitmap(new Blob([imageBytes]));
     try {
         const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
@@ -91,7 +91,7 @@ async function imageToPdfJpeg(imageBytes, maxDimension = 1800) {
         context.fillRect(0, 0, width, height);
         context.drawImage(bitmap, 0, 0, width, height);
         const blob = await new Promise((resolve, reject) =>
-            canvas.toBlob(value => value ? resolve(value) : reject(new Error("PDF image compression failed")), "image/jpeg", 0.82)
+            canvas.toBlob(value => value ? resolve(value) : reject(new Error("PDF image compression failed")), "image/jpeg", quality)
         );
         return new Uint8Array(await blob.arrayBuffer());
     } finally {
@@ -780,8 +780,18 @@ async function createPdf(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
         // Embed the image bytes
         let image;
         try {
-            const pdfImageBytes = await imageToPdfJpeg(imageBytes);
-            image = await pdfDoc.embedJpg(pdfImageBytes);
+            // Preserve source JPEG/PNG bytes and their full resolution in the PDF.
+            // Only uncommon formats need conversion; use high quality and a generous
+            // dimension limit for those formats.
+            if (isJPEG(imageBytes)) {
+                image = await pdfDoc.embedJpg(imageBytes);
+            } else if (isPNG(imageBytes)) {
+                image = await pdfDoc.embedPng(imageBytes);
+            } else {
+                const converted = await imageToJpeg(imageBytes);
+                const pdfImageBytes = await imageToPdfJpeg(converted, 4000, 0.95);
+                image = await pdfDoc.embedJpg(pdfImageBytes);
+            }
         } catch (error) {
             console.log("Batch embed error: " + error);
             progressBar.failedChapters.push(chapter.value.trim());
