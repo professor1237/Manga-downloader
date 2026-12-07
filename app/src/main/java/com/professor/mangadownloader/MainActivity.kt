@@ -191,8 +191,15 @@ class MainActivity : AppCompatActivity() {
         web.settings.javaScriptCanOpenWindowsAutomatically = false
         web.settings.setSupportMultipleWindows(false)
         web.settings.mediaPlaybackRequiresUserGesture = true
-        // Keep the WebView renderer at important priority while downloads run off-screen.
-        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+        web.settings.allowFileAccess = false
+        web.settings.allowContentAccess = false
+        web.settings.allowFileAccessFromFileURLs = false
+        web.settings.allowUniversalAccessFromFileURLs = false
+        web.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        web.settings.safeBrowsingEnabled = true
+        // Do not waive renderer priority while the WebView is off-screen:
+        // downloads must keep running after the user locks the phone.
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             val sub = assets.open("extractor/Scripts/mangafire_subframe.js")
@@ -263,12 +270,10 @@ class MainActivity : AppCompatActivity() {
                                                     if (!isFinishing) {
                                                         downloadStatus.visibility = View.GONE
                                                         downloadProgress.visibility = View.GONE
-                                                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                                                     }
                                                 }, 5000)
                                             } else if (!result.optBoolean("ok")) {
                                                 showDownloadProgress("Download failed: " + result.optString("error"), 0)
-                                                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                                             }
                                             replyProxy.postMessage(result.toString())
                                         } catch (_: Exception) { }
@@ -424,8 +429,6 @@ class MainActivity : AppCompatActivity() {
         downloadStatus.text = if (progress in 0..100) "$label — $progress%" else label
         downloadProgress.isIndeterminate = progress !in 0..100
         if (progress in 0..100) downloadProgress.progress = progress
-        if (progress in 0..99) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun validReferer(referer: String, pageHost: String?): Boolean = try {
@@ -570,7 +573,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         saves.keys.toList().forEach { saveAbort(it) }
-        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // The WebView owns the extraction JavaScript. If the activity is destroyed,
+        // that work cannot safely continue; stop its progress service and wake lock too.
+        stopService(Intent(this, DownloadService::class.java))
         bridgeExecutor.shutdownNow()
         tabs.forEach { it.webView.stopLoading(); it.webView.destroy() }
         tabs.clear()
