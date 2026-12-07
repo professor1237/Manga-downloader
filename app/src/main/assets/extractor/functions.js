@@ -397,12 +397,24 @@ function clearPrefetchImages(urls) {
 // WebMessageListener transports messages through Android's IPC boundary.
 // Bound batch payloads so large selections cannot exceed the message transaction size.
 async function enqueueNativeBatch(mode, chapters) {
-    const serialized = JSON.stringify({ mode: mode, chapters: chapters });
+    const normalizedChapters = chapters.map(chapter => {
+        const referrer = new URL(String(chapter.referrer || location.href), location.href);
+        if (referrer.protocol === "http:") referrer.protocol = "https:";
+        if (referrer.protocol !== "https:") throw new Error("Chapter page must use HTTPS");
+        const urls = Array.from(chapter.urls || []).map(raw => {
+            const url = new URL(String(raw), referrer.href);
+            if (url.protocol === "http:") url.protocol = "https:";
+            if (url.protocol !== "https:") throw new Error("Only HTTPS image URLs are supported");
+            return url.href;
+        });
+        return { ...chapter, referrer: referrer.href, urls: urls };
+    });
+    const serialized = JSON.stringify({ mode: mode, chapters: normalizedChapters });
     const byteLength = new TextEncoder().encode(serialized).length;
     if (byteLength > 256 * 1024) {
         throw new Error("This selection is too large for one background request. Select fewer chapters and split the batch.");
     }
-    return window.MangaNativeBridge.send("enqueueBatch", { mode: mode, chapters: chapters });
+    return window.MangaNativeBridge.send("enqueueBatch", { mode: mode, chapters: normalizedChapters });
 }
 
 // make pdf/zip from images stored in a button
