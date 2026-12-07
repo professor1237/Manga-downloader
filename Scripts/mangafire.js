@@ -185,35 +185,30 @@ function mangafireF() {
     function getReaderImageUrls(chapterUrl) {
         return new Promise((resolve, reject) => {
             const iframe = document.createElement("iframe");
-            // Keep the frame laid out so loading="lazy" images can be triggered
-            // by scrolling. display:none prevents browsers from loading them.
+            // The frame must have a real viewport for native lazy-loading to work.
             iframe.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;opacity:0;pointer-events:none;z-index:-1;border:0";
-            const timeout = setTimeout(() => finish(new Error("Timed out loading MangaFire chapter images")), 60000);
             let observer = null;
-            let scanTimer = null;
             let finished = false;
-            let lastCount = 0;
-            const found = new Set();
+            const timeout = setTimeout(() => finish(new Error("Timed out scanning MangaFire reader pages")), 180000);
+            const pages = new Map();
 
             function finish(error, urls) {
                 if (finished) return;
                 finished = true;
                 clearTimeout(timeout);
-                clearTimeout(scanTimer);
                 if (observer) observer.disconnect();
                 if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
                 if (error) reject(error);
                 else resolve(urls);
             }
 
-            function getImageUrl(img) {
-                const candidates = [
+            function imageUrl(img) {
+                for (const value of [
                     img.currentSrc,
                     img.getAttribute("src"),
                     img.getAttribute("data-src"),
                     img.getAttribute("data-lazy-src")
-                ];
-                for (const value of candidates) {
+                ]) {
                     if (value && !value.startsWith("data:") && !value.startsWith("blob:")) {
                         try { return new URL(value, chapterUrl).href; } catch (error) {}
                     }
@@ -222,25 +217,25 @@ function mangafireF() {
             }
 
             function collect(doc) {
-                const urls = [];
                 for (const img of doc.querySelectorAll("img.reader-page__image")) {
-                    const url = getImageUrl(img);
-                    if (url && !found.has(url)) {
-                        found.add(url);
-                        urls.push(url);
-                    }
+                    const url = imageUrl(img);
+                    if (!url) continue;
+                    const alt = img.getAttribute("alt") || "";
+                    const match = alt.match(/(?:page\\s*)?(\\d+)/i);
+                    const key = match ? Number(match[1]) : pages.size + 1;
+                    // A page number is a better identity than the DOM node:
+                    // MangaFire can recycle/replace image elements while scrolling.
+                    pages.set(key, url);
                 }
-                return urls;
             }
 
             iframe.addEventListener("load", async () => {
-                let doc;
-                let frameWindow;
+                let doc, win;
                 try {
                     doc = iframe.contentDocument;
-                    frameWindow = iframe.contentWindow;
-                    if (!doc || !doc.documentElement || !frameWindow) {
-                        finish(new Error("Could not read MangaFire chapter frame"));
+                    win = iframe.contentWindow;
+                    if (!doc || !doc.documentElement || !win) {
+                        finish(new Error("Could not inspect MangaFire reader"));
                         return;
                     }
                 } catch (error) {
@@ -248,9 +243,7 @@ function mangafireF() {
                     return;
                 }
 
-                observer = new MutationObserver(() => {
-                    collect(doc);
-                });
+                observer = new MutationObserver(() => collect(doc));
                 observer.observe(doc.documentElement, {
                     childList: true,
                     subtree: true,
@@ -258,55 +251,46 @@ function mangafireF() {
                     attributeFilter: ["src", "data-src", "data-lazy-src"]
                 });
 
-                // Walk the reader from top to bottom. This triggers lazy-loaded
-                // page images and gives each image time to receive its real URL.
-                let stablePasses = 0;
-                let previousImageCount = -1;
-                let pass = 0;
-                while (!finished && pass++ < 12) {
-                    const images = Array.from(doc.querySelectorAll("img.reader-page__image"));
-                    for (const img of images) {
-                        if (finished) return;
-                        try {
-                            const top = img.getBoundingClientRect().top + frameWindow.scrollY;
-                            frameWindow.scrollTo(0, Math.max(0, top - 120));
-                            img.scrollIntoView({ block: "center" });
-                        } catch (error) {}
-                        await new Promise(r => setTimeout(r, 180));
-                        // Wait briefly for lazy loading to replace placeholders
-                        // and for the browser to start/finish the image request.
-                        const waitUntil = Date.now() + 5000;
-                        while (Date.now() < waitUntil && !finished) {
-                            const url = getImageUrl(img);
-                            if (url) {
-                                found.add(url);
-                                if (img.complete && img.naturalWidth > 0) break;
-                                if (!img.complete && img.getAttribute("src")) {
-                                    await new Promise(r => setTimeout(r, 120));
-                                    continue;
-                                }
-                            }
-                            await new Promise(r => setTimeout(r, 120));
-                        }
-                    }
-
-                    frameWindow.scrollTo(0, doc.documentElement.scrollHeight);
-                    await new Promise(r => setTimeout(r, 700));
+                // Scroll by viewport-sized steps and re-query the DOM every time.
+                // This handles readers that append or recycle image nodes on demand.
+                let unchangedBottomPasses = 0;
+                let previousHeight = 0;
+                let previousPageCount = 0;
+                let steps = 0;
+                while (!finished && steps++ < 500) {
                     collect(doc);
-                    const count = doc.querySelectorAll("img.reader-page__image").length;
-                    if (count === previousImageCount && found.size === lastCount) stablePasses++;
-                    else stablePasses = 0;
-                    previousImageCount = count;
-                    lastCount = found.size;
-                    if (stablePasses >= 2) break;
+                    const viewport = Math.max(400, win.innerHeight || 800);
+                    const height = Math.max(doc.documentElement.scrollHeight, doc.body ? doc.body.scrollHeight : 0);
+                    const currentY = win.scrollY || doc.documentElement.scrollTop || 0;
+                    const nextY = Math.min(currentY + Math.floor(viewport * 0.75), height);
+                    win.scrollTo(0, nextY);
+                    await new Promise(r => setTimeout(r, 250));
+                    collect(doc);
+
+                    const atBottom = nextY + viewport >= height - 8;
+                    if (atBottom) {
+                        // Give the site time to append more pages after reaching
+                        // the current bottom, then scan again before declaring done.
+                        await new Promise(r => setTimeout(r, 1000));
+                        collect(doc);
+                        const newHeight = Math.max(doc.documentElement.scrollHeight, doc.body ? doc.body.scrollHeight : 0);
+                        if (newHeight === previousHeight && pages.size === previousPageCount) {
+                            unchangedBottomPasses++;
+                        } else {
+                            unchangedBottomPasses = 0;
+                        }
+                        previousHeight = newHeight;
+                        previousPageCount = pages.size;
+                        if (unchangedBottomPasses >= 4) break;
+                    }
                 }
 
-                const urls = collect(doc);
-                if (urls.length || found.size) {
-                    finish(null, Array.from(found));
-                } else {
-                    finish(new Error("No MangaFire reader images were found"));
-                }
+                collect(doc);
+                const urls = Array.from(pages.entries())
+                    .sort((a, b) => a[0] - b[0])
+                    .map(entry => entry[1]);
+                if (urls.length) finish(null, urls);
+                else finish(new Error("No MangaFire reader images were found"));
             });
 
             iframe.src = new URL(chapterUrl, window.location.href).href;
