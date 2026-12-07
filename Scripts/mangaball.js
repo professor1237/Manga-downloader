@@ -34,7 +34,8 @@ function mangaballF() {
                 });
             }
             if (newRows !== null) {
-                addRowsCallback(newRows, true);
+                // Reset the chapter-button index from every remaining volume.
+                addRowsCallback(chapterList.querySelectorAll("div.chapter-translation"), true);
             }
         });
         observer.observe(chapterList, { childList: true });
@@ -53,8 +54,7 @@ function mangaballF() {
         let link = elem.querySelector("ul.dropdown-menu > li:nth-child(1) > a").href.replace("http://","https://");
         let title = elem.querySelector("span.text-primary").textContent.trim()
 
-        elem.appendChild(pdfButton, elem);
-        elem.appendChild(zipButton, elem);
+        elem.append(pdfButton, zipButton);
 
         return [link, title];
     };
