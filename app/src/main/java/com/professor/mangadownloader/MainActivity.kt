@@ -251,8 +251,9 @@ class MainActivity : AppCompatActivity() {
                                             .put("chapters", chapters)
                                             .toString()
                                         kotlinx.coroutines.runBlocking {
-                                            MangaDatabase.get(this@MainActivity).jobs()
-                                                .insert(DownloadJobEntity(jobId, payload, "queued", totalImages = totalImages))
+                                            val jobs = MangaDatabase.get(this@MainActivity).jobs()
+                                            jobs.pruneFinished(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
+                                            jobs.insert(DownloadJobEntity(jobId, payload, "queued", totalImages = totalImages))
                                         }
                                         val work = androidx.work.OneTimeWorkRequestBuilder<MangaDownloadWorker>()
                                             .setInputData(androidx.work.workDataOf("jobId" to jobId))
@@ -268,7 +269,7 @@ class MainActivity : AppCompatActivity() {
                                                 "manga-download-$jobId",
                                                 androidx.work.ExistingWorkPolicy.KEEP,
                                                 work
-                                            )
+                                            ).result.get()
                                         JSONObject().put("id", id).put("ok", true).put("value", jobId)
                                     } catch (error: Exception) {
                                         JSONObject().put("id", id).put("ok", false)

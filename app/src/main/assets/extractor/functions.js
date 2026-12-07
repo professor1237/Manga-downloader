@@ -271,7 +271,12 @@ function createPdfStacker(pdfDoc) {
         pending.push({ image: image, h: h });
         height += h;
     }
-    return { add: add, flush: flush };
+    function discard() {
+        pending = [];
+        height = 0;
+        width = 0;
+    }
+    return { add: add, flush: flush, discard: discard };
 }
 const imagePrefetchCache = new Map();
 // Four concurrent requests keep the network busy. A rolling eight-page window
@@ -391,6 +396,46 @@ function clearPrefetchImages(urls) {
 }
 // make pdf/zip from images stored in a button
 async function embedImages(pdfButton, zipButton, type, half = false) {
+    // Keep Android single-chapter work independent of the WebView lifecycle.
+    if (window.MangaNativeBridge && typeof window.MangaNativeBridge.send === "function") {
+        if (pdfButton.down || pdfButton.starting) return;
+        const button = type === 1 ? pdfButton : zipButton;
+        const images = button.imgs || [];
+        if (!images.length) {
+            alert("No images were found for " + button.title.trim());
+            return;
+        }
+        pdfButton.starting = true;
+        pdfButton.down = true;
+        zipButton.down = true;
+        pdfButton.disabled = true;
+        zipButton.disabled = true;
+        try {
+            await window.MangaNativeBridge.send("enqueueBatch", {
+                mode: type === 1 ? 3 : 2,
+                chapters: [{
+                    title: String(button.title || "Chapter"),
+                    referrer: String(pdfButton.referrerLink || location.href),
+                    urls: Array.from(images).map(String),
+                    xformMaps: images.xformMaps || null
+                }]
+            });
+            button.textContent = "Queued";
+            alert("Chapter queued. Android will save it in the background.");
+        } catch (error) {
+            console.error("Could not queue single chapter", error);
+            alert("Could not queue chapter: " + (error && error.message ? error.message : error));
+        } finally {
+            pdfButton.starting = false;
+            pdfButton.down = false;
+            zipButton.down = false;
+            pdfButton.disabled = false;
+            zipButton.disabled = false;
+            pdfButton.textContent = "pdf";
+            zipButton.textContent = "zip";
+        }
+        return;
+    }
     if (!half && pdfButton.down) return;
     pdfButton.down = true;
     zipButton.down = true;
@@ -772,6 +817,7 @@ async function batchCreateMergedPdf(pdfButtonBatch,zipButtonBatch,chapterList,pr
             // The failed chapter is reported after the PDF is created.
             clearPrefetchImages(chapter.imgs);
             if(chapterFailed){
+                stacker.discard();
                 continue;
             }
         }
@@ -1044,7 +1090,8 @@ async function downloadFile(body, filename, extension) {
                 sid: sid, name: filename, extension: extension
             });
             started = true;
-            const chunkSize = 3 * 1024 * 1024;
+            // Keep WebMessage payloads below Android IPC transaction limits.
+            const chunkSize = 256 * 1024;
             for (let offset = 0; offset < blob.size; offset += chunkSize) {
                 const bytes = new Uint8Array(await blob.slice(offset, offset + chunkSize).arrayBuffer());
                 let binary = "";

@@ -121,6 +121,9 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                         // A bad/blocked page should fail only its own separate file.
                         // Continue with later chapters instead of abandoning the batch.
                         failedChapters.add("$title: ${error.message ?: "chapter failed"}")
+                        dao.setState(id, "running", org.json.JSONArray(failedChapters).toString())
+                        // Persist skipped chapter details before continuing; a process
+                        // restart must not report an incomplete batch as successful.
                         // downloadChapter checkpoints pages as they arrive; reload that
                         // count because an exception prevents its updated return value.
                         done = MangaDatabase.get(applicationContext).jobs().get(id)?.completedImages ?: done
@@ -248,10 +251,14 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         }
         val addresses = InetAddress.getAllByName(url.host)
         require(addresses.isNotEmpty() && addresses.all { address ->
+            val bytes = address.address
+            val carrierGradeNat = bytes.size == 4 &&
+                (bytes[0].toInt() and 0xFF) == 100 &&
+                (bytes[1].toInt() and 0xC0) == 64
             !address.isAnyLocalAddress && !address.isLoopbackAddress &&
                 !address.isLinkLocalAddress && !address.isSiteLocalAddress &&
-                !address.isMulticastAddress &&
-                !(address.address.size == 16 && (address.address[0].toInt() and 0xFE) == 0xFC)
+                !address.isMulticastAddress && !carrierGradeNat &&
+                !(bytes.size == 16 && (bytes[0].toInt() and 0xFE) == 0xFC)
         }) { "Private or local image host blocked" }
         return url
     }
@@ -268,9 +275,9 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                 connection.readTimeout = 30_000
                 connection.setRequestProperty("User-Agent", userAgent)
                 connection.setRequestProperty("Referer", referrer)
-                CookieManager.getInstance().getCookie(url.toString())?.let {
-                    connection.setRequestProperty("Cookie", it)
-                }
+                val cookie = CookieManager.getInstance().getCookie(url.toString())
+                    ?: CookieManager.getInstance().getCookie(referrer)
+                if (!cookie.isNullOrBlank()) connection.setRequestProperty("Cookie", cookie)
 
                 val status = connection.responseCode
                 if (status in 300..399) {
@@ -325,12 +332,25 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             }
         }
         val positions = map.split("a").mapNotNull { it.toIntOrNull() }
-        require(positions.size == 81 && positions.all { it in 0..80 }) {
+        require(positions.size == 81 && positions.all { it in 0..80 } && positions.toSet().size == 81) {
             "Invalid Mangago image transformation map"
         }
-
-        val source = BitmapFactory.decodeFile(file.absolutePath)
-            ?: throw IllegalStateException("Unable to decode Mangago image")
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IllegalStateException("Unable to read Mangago image dimensions")
+        }
+        var sample = 1
+        while ((bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > MAX_DECODE_PIXELS) {
+            sample *= 2
+        }
+        val source = BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        ) ?: throw IllegalStateException("Unable to decode Mangago image")
         val transformed = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(transformed)
@@ -419,7 +439,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                     }
 
                     var sample = 1
-                    while ((bounds.outWidth / sample) * (bounds.outHeight / sample) > MAX_DECODE_PIXELS ||
+                    while ((bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > MAX_DECODE_PIXELS ||
                         bounds.outWidth / sample > PDF_PAGE_WIDTH * 2
                     ) {
                         sample *= 2
@@ -477,11 +497,24 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         ) ?: throw IOException("Unable to create output file")
 
         try {
-            val copied = applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
-                source.inputStream().use { it.copyTo(output) }
-                source.length()
-            } ?: throw IOException("Unable to write output file")
-            if (copied != source.length()) throw IOException("Output verification failed")
+            val expectedBytes = source.length()
+            val copiedBytes = source.inputStream().use { input ->
+                applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
+                    input.copyTo(output)
+                } ?: throw IOException("Unable to write output file")
+            }
+            if (copiedBytes != expectedBytes) throw IOException("Output copy verification failed")
+            val storedBytes = applicationContext.contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = ByteArray(16 * 1024)
+                var count = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    count += read
+                }
+                count
+            } ?: throw IOException("Unable to verify saved output")
+            if (storedBytes != expectedBytes) throw IOException("Saved output verification failed")
             val updated = applicationContext.contentResolver.update(
                 uri,
                 ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) },

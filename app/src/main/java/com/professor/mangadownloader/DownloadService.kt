@@ -70,6 +70,8 @@ class DownloadService : Service() {
                 currentTitle = "Download interrupted — reopen the app to retry"
                 ensureForeground(0, true)
                 releaseWakeLock()
+                stopForeground(STOP_FOREGROUND_DETACH)
+                stopSelfResult(startId)
                 return START_NOT_STICKY
             }
             else -> return START_NOT_STICKY

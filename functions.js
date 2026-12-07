@@ -268,7 +268,12 @@ function createPdfStacker(pdfDoc) {
         pending.push({ image: image, h: h });
         height += h;
     }
-    return { add: add, flush: flush };
+    function discard() {
+        pending = [];
+        height = 0;
+        width = 0;
+    }
+    return { add: add, flush: flush, discard: discard };
 }
 const imagePrefetchCache = new Map();
 const PREFETCH_PARALLEL = 10;
@@ -755,6 +760,7 @@ async function batchCreateMergedPdf(pdfButtonBatch,zipButtonBatch,chapterList,pr
             // Continue with the next selected chapter even if this chapter failed.
             // The failed chapter is reported after the PDF is created.
             if(chapterFailed){
+                stacker.discard();
                 continue;
             }
         }
