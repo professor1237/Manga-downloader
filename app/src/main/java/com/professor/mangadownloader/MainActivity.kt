@@ -234,6 +234,24 @@ class MainActivity : AppCompatActivity() {
         // Allow inactive tabs to be deprioritized so multiple tabs use less memory.
         web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
 
+        // Capture extractor failures from JavaScript. Without this, a failed
+        // adapter or syntax/runtime exception is invisible in Android Logcat.
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                val priority = when (message.messageLevel()) {
+                    ConsoleMessage.MessageLevel.ERROR -> android.util.Log.ERROR
+                    ConsoleMessage.MessageLevel.WARNING -> android.util.Log.WARN
+                    else -> android.util.Log.DEBUG
+                }
+                android.util.Log.println(
+                    priority,
+                    "MangaExtractor",
+                    "${message.message()} (${message.sourceId()}:${message.lineNumber()})"
+                )
+                return true
+            }
+        }
+
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             val sub = assets.open("extractor/Scripts/mangafire_subframe.js")
                 .bufferedReader().use { it.readText() }
@@ -547,7 +565,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectExtractor(tab: BrowserTab) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            android.util.Log.e("MangaExtractor", "WebMessageListener is unavailable; extractor injection skipped")
+            return
+        }
+        android.util.Log.i("MangaExtractor", "Injecting extractor for ${tab.host} at ${tab.url}")
         val web = tab.webView
         val files = listOf(
             "extractor/External/fflate.min.js", "extractor/External/pdf-lib.min.js",
