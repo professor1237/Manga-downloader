@@ -7,6 +7,23 @@ if (typeof browser == "undefined") {
 let rateLimitHostTimes = { };
 let nativeDownloadSessions = 0;
 
+
+// Normalize any ArrayBuffer / TypedArray into a globalThis.Uint8Array.
+// Avoid structuredClone({transfer}) here: transferring the wrong object type
+// throws, and a misspelled option silently did nothing.
+function toGlobalUint8Array(buf) {
+    if (buf instanceof Uint8Array && buf.constructor === Uint8Array) {
+        return buf;
+    }
+    if (buf instanceof ArrayBuffer) {
+        return new Uint8Array(buf);
+    }
+    if (ArrayBuffer.isView(buf)) {
+        return new Uint8Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+    }
+    return new Uint8Array(buf);
+}
+
 // check image bytes if it's a Jpeg
 function isJPEG(data){
     if (data.length < 2) {
@@ -52,10 +69,7 @@ function xformToJpeg(imageBytes, xform) {
                     resolve(blob.arrayBuffer().then((buf) => {
                         // guarantee returned object is instance of globalThis.Uint8Array
                         // some library code will fail if it is window.Uint8Array instead
-                        if (!(buf instanceof ArrayBuffer)) {
-                            buf = structuredClone(buf, {tranfser: [buf]});
-                        }
-                        return new Uint8Array(buf);
+                        return toGlobalUint8Array(buf);
                     }));
                 }
                 URL.revokeObjectURL(imageUrl);
@@ -173,10 +187,7 @@ async function fetchImageNoRateLimit(url, ref) {
             .then((res) => res.arrayBuffer()).then((buf) => {
                 // guarantee returned object is instance of globalThis.Uint8Array
                 // some library code will fail if it is window.Uint8Array instead
-                if (!(buf instanceof ArrayBuffer)) {
-                    buf = structuredClone(buf, {tranfser: [buf]});
-                }
-                return new Uint8Array(buf);
+                return toGlobalUint8Array(buf);
             });
     }
 
@@ -518,13 +529,25 @@ async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,p
         }));
         try {
             await window.MangaNativeBridge.send("enqueueBatch", {mode:type,chapters});
-            pdfButtonBatch.down = zipButtonBatch.down = true;
-            pdfButtonBatch.disabled = zipButtonBatch.disabled = true;
-            chapterList.disabled = true;
+            // WorkManager owns the job after enqueue. Do not leave the page
+            // controls permanently disabled — nothing on this page receives
+            // completion events from the background worker.
             progressBar.style.display = "block";
-            progressBar.style.width = "0%";
-            progressBar.textContent = "Queued — Android will continue in the background";
+            progressBar.style.width = "100%";
+            progressBar.textContent = "Queued — continuing in the background";
             alert("Download queued. Android will continue it in the background.");
+            pdfButtonBatch.down = false;
+            zipButtonBatch.down = false;
+            pdfButtonBatch.removeAttribute("disabled");
+            zipButtonBatch.removeAttribute("disabled");
+            chapterList.removeAttribute("disabled");
+            setTimeout(function() {
+                if (progressBar.textContent.indexOf("Queued") === 0) {
+                    progressBar.style.display = "none";
+                    progressBar.style.width = "0%";
+                    progressBar.textContent = "0%";
+                }
+            }, 4000);
         } catch (error) { console.error("Native queue failed",error); alert("Could not queue download: "+(error?.message || error)); }
         finally { pdfButtonBatch.starting = false; }
         return;

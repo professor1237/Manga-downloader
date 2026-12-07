@@ -6,6 +6,21 @@ if (typeof browser == "undefined") {
 
 let rateLimitHostTimes = { };
 
+// Normalize any ArrayBuffer / TypedArray into a globalThis.Uint8Array.
+// Avoid structuredClone({transfer}) with a non-ArrayBuffer: that throws.
+function toGlobalUint8Array(buf) {
+    if (buf instanceof Uint8Array && buf.constructor === Uint8Array) {
+        return buf;
+    }
+    if (buf instanceof ArrayBuffer) {
+        return new Uint8Array(buf);
+    }
+    if (ArrayBuffer.isView(buf)) {
+        return new Uint8Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+    }
+    return new Uint8Array(buf);
+}
+
 // check image bytes if it's a Jpeg
 function isJPEG(data){
     if (data.length < 2) {
@@ -51,10 +66,7 @@ function xformToJpeg(imageBytes, xform) {
                     resolve(blob.arrayBuffer().then((buf) => {
                         // guarantee returned object is instance of globalThis.Uint8Array
                         // some library code will fail if it is window.Uint8Array instead
-                        if (!(buf instanceof ArrayBuffer)) {
-                            buf = structuredClone(buf, {transfer: [buf]});
-                        }
-                        return new Uint8Array(buf);
+                        return toGlobalUint8Array(buf);
                     }));
                 }
                 URL.revokeObjectURL(imageUrl);
@@ -172,10 +184,7 @@ async function fetchImageNoRateLimit(url, ref) {
             .then((res) => res.arrayBuffer()).then((buf) => {
                 // guarantee returned object is instance of globalThis.Uint8Array
                 // some library code will fail if it is window.Uint8Array instead
-                if (!(buf instanceof ArrayBuffer)) {
-                    buf = structuredClone(buf, {transfer: [buf]});
-                }
-                return new Uint8Array(buf);
+                return toGlobalUint8Array(buf);
             });
     }
 
