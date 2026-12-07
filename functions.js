@@ -853,6 +853,10 @@ async function createPdf(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
     // show the user what chapter didn't download
     if(errorHappened){
         progressBar.currentImageNum += chapter.imgs.length - i;
+        // A failed chapter must not stop the remaining selected chapters.
+        if(funQueue.length > 0){
+            (funQueue.shift())();
+        }
         if(progressBar.currentImageNum === progressBar.imageCount){
             batchDownloadFinished(pdfButtonBatch,zipButtonBatch,chapterList,progressBar);
             if(progressBar.failedChapters.length > 0){
@@ -967,6 +971,11 @@ async function createZip(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
     }
     if(errorHappened){
         progressBar.currentImageNum += chapter.imgs.length - i;
+        try { zip.terminate(); } catch (_) { }
+        // Continue with the next chapter even when this ZIP could not be completed.
+        if(funQueue.length > 0){
+            (funQueue.shift())();
+        }
         if(progressBar.currentImageNum === progressBar.imageCount){
             batchDownloadFinished(pdfButtonBatch,zipButtonBatch,chapterList,progressBar);
             if(progressBar.failedChapters.length > 0){
