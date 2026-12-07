@@ -496,6 +496,12 @@ async function templateF(funcs, groupNames=null) {
         waitNote.style.display = "none";
         
         let batchDownloadButton = document.querySelector("button#md-batch-download-button");
+        if (pdfButtons.length === 0) {
+            waitNote.textContent = "Waiting for chapter links...";
+            waitNote.style.display = "";
+            batchDownloadButton.disabled = true;
+            return;
+        }
         batchDownloadButton.onclick = function(){
             let floatDiv = document.querySelector("div#md-floatDiv-download");
             floatDiv.style.display = "block";
