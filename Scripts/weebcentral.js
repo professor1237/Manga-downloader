@@ -47,8 +47,8 @@ function weebcentralF() {
         let link = elem.href;
         let title = elem.querySelector("span:nth-child(2) > span").textContent;
 
-        elem.parentElement.appendChild(pdfButton, elem);
-        elem.parentElement.appendChild(zipButton, elem);
+        // appendChild ignores its second argument; insert after the chapter link.
+        elem.after(pdfButton, zipButton);
 
         return [link, title];
     };
