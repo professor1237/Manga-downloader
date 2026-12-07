@@ -32,7 +32,7 @@ import java.util.concurrent.Executors
 class MainActivity : AppCompatActivity() {
     private data class BrowserTab(
         val id: Int,
-        val webView: WebView,
+        var webView: WebView,
         var url: String = "",
         var host: String? = null,
         var injectedUrl: String? = null,
@@ -466,6 +466,34 @@ class MainActivity : AppCompatActivity() {
                 if (request.isForMainFrame && activeTab === tab) {
                     Toast.makeText(this@MainActivity, "Page load failed: " + error.description, Toast.LENGTH_LONG).show()
                 }
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                // A renderer can be killed under memory pressure. Recreate only this tab
+                // instead of leaving the browser permanently stuck on a dead WebView.
+                val restoreUrl = tab.url
+                if (!tabs.contains(tab)) return true
+                webContainer.removeView(view)
+                try {
+                    view.stopLoading()
+                    view.destroy()
+                } catch (_: Exception) { }
+                val replacement = WebView(this@MainActivity)
+                tab.webView = replacement
+                tab.host = null
+                tab.injectedUrl = null
+                webContainer.addView(
+                    replacement,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+                configureWebView(tab)
+                if (restoreUrl.isNotBlank()) replacement.loadUrl(restoreUrl)
+                if (activeTab === tab) switchTab(tab)
+                Toast.makeText(this@MainActivity, "A browser tab was restarted after a memory interruption.", Toast.LENGTH_LONG).show()
+                return true
             }
         }
     }
