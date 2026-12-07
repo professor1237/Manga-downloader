@@ -27,9 +27,16 @@ async function templateF(funcs, groupNames=null) {
 
     // Avoid creating duplicate controls if an adapter re-enters templateF
     // after its own DOM observer notices a chapter-list mutation.
-    if (document.querySelector("button#md-batch-download-button")) return;
+    if (document.querySelector("button#md-batch-download-button") || funcs.__mdTemplateInitializing) return;
+    funcs.__mdTemplateInitializing = true;
 
-    await initOptions();
+    try {
+        await initOptions();
+    } catch (error) {
+        funcs.__mdTemplateInitializing = false;
+        console.error("Manga Downloader: options initialization failed", error);
+        return;
+    }
 
     // Wait for sites that expand or fetch chapter rows asynchronously. A
     // timeout/rejection must not suppress every download control when the
@@ -44,6 +51,7 @@ async function templateF(funcs, groupNames=null) {
     }
 
     if (!funcs.isChapterListPage()) {
+        funcs.__mdTemplateInitializing = false;
         watchForChapterList();
         return;
     }
@@ -68,6 +76,8 @@ async function templateF(funcs, groupNames=null) {
         document.querySelector("#md-floatDiv-download")?.remove();
         document.querySelector("#md-floatDiv-error")?.remove();
         watchForChapterList();
+    } finally {
+        funcs.__mdTemplateInitializing = false;
     }
 
     // add a note for users
