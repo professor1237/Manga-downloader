@@ -353,7 +353,7 @@ async function templateF(funcs, groupNames=null) {
                     });
                 }
 
-                await runAsyncTaskQueue(optionImages, needImgs, 10);
+                await runAsyncTaskQueue(optionImages, needImgs, 3);
 
                 pdfButtonBatch.removeAttribute("disabled");
                 zipButtonBatch.removeAttribute("disabled");
