@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build and verify unsigned Android test APK
+    name: Build and verify installable Android debug APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -62,16 +62,16 @@ jobs:
         run: |
           find app/src/main/assets/extractor -type f -name '*.js' -print0 | xargs -0 -n1 node --check
 
-      - name: Assemble unsigned release APK
-        run: gradle assembleRelease
+      - name: Assemble signed debug APK
+        run: gradle assembleDebug
 
-      - name: Verify unsigned APK exists
-        run: test -s app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Verify installable debug APK exists
+        run: test -s app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Upload unsigned test APK artifact
+      - name: Upload installable debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: manga-downloader-unsigned-test-apk
+          name: manga-downloader-debug-apk
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 14
@@ -89,6 +89,6 @@ jobs:
           git tag -f developer "$TARGET_SHA"
           git push origin refs/tags/developer --force
           gh release create developer app/build/outputs/apk/release/app-release-unsigned.apk \
-            --title "Unsigned developer test build" \
-            --notes "Automatically replaced by the latest successful android-app build. This APK is unsigned and intended for testing only. Commit: $TARGET_SHA" \
+            --title "Installable Android debug build" \
+            --notes "Automatically replaced by the latest successful android-app build. This debug APK is signed automatically by Android Gradle Plugin and can be installed for testing. Commit: $TARGET_SHA" \
             --prerelease
