@@ -185,12 +185,13 @@ function mangafireF() {
     function getReaderImageUrls(chapterUrl) {
         return new Promise((resolve, reject) => {
             const iframe = document.createElement("iframe");
-            // The frame must have a real viewport for native lazy-loading to work.
-            iframe.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;opacity:0;pointer-events:none;z-index:-1;border:0";
+            // Keep a real viewport so IntersectionObserver and native lazy-loading work.
+            iframe.style.cssText = "position:fixed;left:-110vw;top:0;width:100vw;height:100vh;opacity:0;pointer-events:none;z-index:-1;border:0";
             let observer = null;
             let finished = false;
             const timeout = setTimeout(() => finish(new Error("Timed out scanning MangaFire reader pages")), 180000);
             const pages = new Map();
+            let expectedCount = 0;
 
             function finish(error, urls) {
                 if (finished) return;
@@ -202,29 +203,30 @@ function mangafireF() {
                 else resolve(urls);
             }
 
-            function imageUrl(img) {
-                for (const value of [
-                    img.currentSrc,
-                    img.getAttribute("src"),
-                    img.getAttribute("data-src"),
-                    img.getAttribute("data-lazy-src")
-                ]) {
+            function imageUrl(img, baseUrl) {
+                if (!img || !img.complete || img.naturalWidth <= 0) return "";
+                for (const value of [img.currentSrc, img.getAttribute("src"), img.getAttribute("data-src"), img.getAttribute("data-lazy-src")]) {
                     if (value && !value.startsWith("data:") && !value.startsWith("blob:")) {
-                        try { return new URL(value, chapterUrl).href; } catch (error) {}
+                        try { return new URL(value, baseUrl).href; } catch (error) {}
                     }
                 }
                 return "";
             }
 
             function collect(doc) {
-                for (const img of doc.querySelectorAll("img.reader-page__image")) {
-                    const url = imageUrl(img);
+                const pageNodes = Array.from(doc.querySelectorAll(".reader-page"));
+                const progress = doc.querySelector(".reader-progress[aria-label]");
+                const progressMatch = progress && progress.getAttribute("aria-label").match(/\bof\s+(\d+)\b/i);
+                expectedCount = progressMatch ? Number(progressMatch[1]) : pageNodes.length;
+
+                for (const page of pageNodes) {
+                    const img = page.querySelector("img.reader-page__image");
+                    const url = imageUrl(img, chapterUrl);
                     if (!url) continue;
+                    const index = Number(page.getAttribute("data-index"));
                     const alt = img.getAttribute("alt") || "";
-                    const match = alt.match(/(?:page\\s*)?(\\d+)/i);
-                    const key = match ? Number(match[1]) : pages.size + 1;
-                    // A page number is a better identity than the DOM node:
-                    // MangaFire can recycle/replace image elements while scrolling.
+                    const altMatch = alt.match(/\bpage\s*(\d+)\b/i);
+                    const key = Number.isFinite(index) ? index + 1 : (altMatch ? Number(altMatch[1]) : pages.size + 1);
                     pages.set(key, url);
                 }
             }
@@ -243,61 +245,66 @@ function mangafireF() {
                     return;
                 }
 
+                const wait = (ms) => new Promise(r => setTimeout(r, ms));
                 observer = new MutationObserver(() => collect(doc));
                 observer.observe(doc.documentElement, {
                     childList: true,
                     subtree: true,
                     attributes: true,
-                    attributeFilter: ["src", "data-src", "data-lazy-src"]
+                    attributeFilter: ["src", "data-src", "data-lazy-src", "class"]
                 });
 
-                // Scroll by viewport-sized steps and re-query the DOM every time.
-                // This handles readers that append or recycle image nodes on demand.
-                let unchangedBottomPasses = 0;
-                let previousHeight = 0;
-                let previousPageCount = 0;
+                // The reader pre-creates .reader-page placeholders, but only
+                // inserts each image as that page approaches the viewport.
+                let stableBottomPasses = 0;
+                let previousHeight = -1;
+                let previousLoadedCount = -1;
                 let steps = 0;
-                while (!finished && steps++ < 500) {
+                while (!finished && steps++ < 700) {
                     collect(doc);
+                    if (expectedCount > 0 && pages.size >= expectedCount) break;
+
                     const viewport = Math.max(400, win.innerHeight || 800);
                     const height = Math.max(doc.documentElement.scrollHeight, doc.body ? doc.body.scrollHeight : 0);
                     const currentY = win.scrollY || doc.documentElement.scrollTop || 0;
-                    const nextY = Math.min(currentY + Math.floor(viewport * 0.75), height);
+                    const nextY = Math.min(currentY + Math.floor(viewport * 0.8), Math.max(0, height - viewport));
                     win.scrollTo(0, nextY);
-                    await new Promise(r => setTimeout(r, 250));
+                    await wait(300);
                     collect(doc);
 
-                    const atBottom = nextY + viewport >= height - 8;
+                    const atBottom = nextY >= Math.max(0, height - viewport - 8);
                     if (atBottom) {
-                        // Give the site time to append more pages after reaching
-                        // the current bottom, then scan again before declaring done.
-                        await new Promise(r => setTimeout(r, 1000));
+                        await wait(1200);
                         collect(doc);
                         const newHeight = Math.max(doc.documentElement.scrollHeight, doc.body ? doc.body.scrollHeight : 0);
-                        if (newHeight === previousHeight && pages.size === previousPageCount) {
-                            unchangedBottomPasses++;
-                        } else {
-                            unchangedBottomPasses = 0;
-                        }
+                        if (newHeight === previousHeight && pages.size === previousLoadedCount) stableBottomPasses++;
+                        else stableBottomPasses = 0;
                         previousHeight = newHeight;
-                        previousPageCount = pages.size;
-                        if (unchangedBottomPasses >= 4) break;
+                        previousLoadedCount = pages.size;
+                        if (expectedCount > 0 && pages.size >= expectedCount) break;
+                        if (stableBottomPasses >= 5) break;
+                        // Revisit the top once in case the reader only loads
+                        // images in a narrow proximity window.
+                        if (stableBottomPasses === 2) win.scrollTo(0, 0);
                     }
                 }
 
                 collect(doc);
-                const urls = Array.from(pages.entries())
-                    .sort((a, b) => a[0] - b[0])
-                    .map(entry => entry[1]);
-                if (urls.length) finish(null, urls);
-                else finish(new Error("No MangaFire reader images were found"));
+                const entries = Array.from(pages.entries()).sort((a, b) => a[0] - b[0]);
+                const urls = entries.map(entry => entry[1]);
+                if (!urls.length) {
+                    finish(new Error("No MangaFire reader images were found"));
+                } else if (expectedCount > 0 && urls.length !== expectedCount) {
+                    finish(new Error("MangaFire loaded " + urls.length + " of " + expectedCount + " pages; refusing to start an incomplete download"));
+                } else {
+                    finish(null, urls);
+                }
             });
 
             iframe.src = new URL(chapterUrl, window.location.href).href;
             document.body.appendChild(iframe);
         });
     }
-
     templateFuncs.getChapterImageUrls = function(chapterUrl, buttonGroup, reportProgress) {
         reportProgress(0);
         return getReaderImageUrls(chapterUrl).then((urls) => {
