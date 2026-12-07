@@ -232,14 +232,24 @@ class MainActivity : AppCompatActivity() {
                                     action = DownloadService.ACTION_START
                                     putExtra(DownloadService.EXTRA_TITLE, title)
                                 }
-                                ContextCompat.startForegroundService(this@MainActivity, intent)
-                                replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).toString())
+                                try {
+                                    ContextCompat.startForegroundService(this@MainActivity, intent)
+                                    replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).toString())
+                                } catch (error: Exception) {
+                                    replyProxy.postMessage(JSONObject().put("id", id).put("ok", false)
+                                        .put("error", error.message ?: "Unable to start download service").toString())
+                                }
                             }
                             "finishDownload" -> {
-                                startService(Intent(this@MainActivity, DownloadService::class.java).apply {
-                                    action = DownloadService.ACTION_FINISH
-                                })
-                                replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).toString())
+                                try {
+                                    startService(Intent(this@MainActivity, DownloadService::class.java).apply {
+                                        action = DownloadService.ACTION_FINISH
+                                    })
+                                    replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).toString())
+                                } catch (error: Exception) {
+                                    replyProxy.postMessage(JSONObject().put("id", id).put("ok", false)
+                                        .put("error", error.message ?: "Unable to finish download service").toString())
+                                }
                             }
                             "reportProgress" -> {
                                 val progress = req.optInt("progress", -1).coerceIn(0, 100)
@@ -250,8 +260,13 @@ class MainActivity : AppCompatActivity() {
                                     putExtra(DownloadService.EXTRA_PROGRESS, progress)
                                     putExtra(DownloadService.EXTRA_TITLE, detail)
                                 }
-                                ContextCompat.startForegroundService(this@MainActivity, intent)
-                                replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).toString())
+                                try {
+                                    ContextCompat.startForegroundService(this@MainActivity, intent)
+                                    replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).toString())
+                                } catch (error: Exception) {
+                                    replyProxy.postMessage(JSONObject().put("id", id).put("ok", false)
+                                        .put("error", error.message ?: "Unable to update download service").toString())
+                                }
                             }
                             "fetchText", "fetchImage", "saveBegin", "saveChunk", "saveEnd", "saveAbort" -> {
                                 // Capture WebView-only values on the UI thread before dispatching work.
