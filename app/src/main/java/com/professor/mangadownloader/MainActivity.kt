@@ -47,7 +47,7 @@ class MainActivity : AppCompatActivity() {
     private val tabs = mutableListOf<BrowserTab>()
     private var activeTab: BrowserTab? = null
     private var nextTabId = 1
-    private val bridgeExecutor = Executors.newFixedThreadPool(3)
+    private val bridgeExecutor = Executors.newFixedThreadPool(2)
     private val uiHandler = Handler(Looper.getMainLooper())
 
     private val supportedDomains = listOf(
