@@ -105,7 +105,8 @@ class MainActivity : AppCompatActivity() {
                 switchTab(tabs[selected])
             }
         } else {
-            val urls = savedInstanceState.getStringArrayList("tab_urls") ?: arrayListOf("")
+            val urls = savedInstanceState.getStringArrayList("tab_urls")
+                ?.takeIf { it.isNotEmpty() } ?: arrayListOf("")
             urls.forEach { addTab(it) }
             val selected = savedInstanceState.getInt("active_tab", 0).coerceIn(0, tabs.lastIndex)
             switchTab(tabs[selected])
@@ -540,10 +541,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveEnd(sid: String) {
         val s = saves.remove(sid) ?: throw IllegalStateException("Unknown save session")
-        s.out.close()
-        contentResolver.update(s.uri, android.content.ContentValues().apply {
-            put(MediaStore.Downloads.IS_PENDING, 0)
-        }, null, null)
+        try {
+            s.out.close()
+            val updated = contentResolver.update(s.uri, android.content.ContentValues().apply {
+                put(MediaStore.Downloads.IS_PENDING, 0)
+            }, null, null)
+            if (updated <= 0) throw IllegalStateException("Unable to finalize the downloaded file")
+        } catch (error: Exception) {
+            try { s.out.close() } catch (_: Exception) { }
+            contentResolver.delete(s.uri, null, null)
+            throw error
+        }
         runOnUiThread {
             Toast.makeText(this, "Saved to Downloads/Manga Downloader", Toast.LENGTH_SHORT).show()
             startService(Intent(this, DownloadService::class.java).apply { action = DownloadService.ACTION_FINISH })
@@ -576,6 +584,7 @@ class MainActivity : AppCompatActivity() {
         // The WebView owns the extraction JavaScript. If the activity is destroyed,
         // that work cannot safely continue; stop its progress service and wake lock too.
         stopService(Intent(this, DownloadService::class.java))
+        uiHandler.removeCallbacksAndMessages(null)
         bridgeExecutor.shutdownNow()
         tabs.forEach { it.webView.stopLoading(); it.webView.destroy() }
         tabs.clear()
