@@ -30,6 +30,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -245,8 +246,9 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         var lastPersisted = startingDone
         var lastNotificationAt = 0L
 
-        (0 until urls.length()).map { pageIndex ->
-            async(Dispatchers.IO) {
+        coroutineScope {
+            (0 until urls.length()).map { pageIndex ->
+                async(Dispatchers.IO) {
                 parallelism.withPermit {
                     active()
                     val image = File(folder, "$pageIndex.img")
@@ -292,9 +294,10 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                             }
                         }
                     }
+                    }
                 }
-            }
-        }.awaitAll()
+            }.awaitAll()
+        }
 
         // Always persist the final page count and latest progress after the
         // parallel group finishes, including when fewer than four pages were new.
