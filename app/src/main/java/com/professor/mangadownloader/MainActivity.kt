@@ -617,7 +617,7 @@ class MainActivity : AppCompatActivity() {
         require(sid.isNotBlank() && !saves.containsKey(sid)) { "Bad save session" }
         val ext = extension.lowercase()
         require(ext == "pdf" || ext == "zip") { "Unsupported output format" }
-        val safeName = name.replace(Regex("[^a-zA-Z0-9._ -]"), "_").take(100).ifBlank { "manga" }
+        val safeName = name.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(100).ifBlank { "manga" }
         val values = android.content.ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, "$safeName.$ext")
             put(MediaStore.Downloads.MIME_TYPE, if (ext == "pdf") "application/pdf" else "application/zip")

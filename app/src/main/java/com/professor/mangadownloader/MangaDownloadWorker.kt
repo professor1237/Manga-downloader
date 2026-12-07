@@ -440,6 +440,8 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte() -> ".jpg"
             String(header, 0, 4) == "RIFF" && String(header, 8, 4) == "WEBP" -> ".webp"
             String(header, 0, 3) == "GIF" -> ".gif"
+            String(header, 4, 4) == "ftyp" && String(header, 8, 4) in setOf("avif", "avis") -> ".avif"
+            String(header, 4, 4) == "ftyp" && String(header, 8, 4).startsWith("hei") -> ".heic"
             else -> ".img"
         }
     }
@@ -598,5 +600,5 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     private fun safe(value: String) =
-        value.replace(Regex("[^a-zA-Z0-9._ -]"), "_").take(80).ifBlank { "Chapter" }
+        value.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(80).ifBlank { "Chapter" }
 }
