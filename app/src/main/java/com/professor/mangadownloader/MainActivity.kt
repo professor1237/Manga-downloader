@@ -230,8 +230,10 @@ class MainActivity : AppCompatActivity() {
                                 // work off the message path so a slow insert cannot ANR the UI.
                                 val userAgent = view.settings.userAgentString
                                 bridgeExecutor.execute {
+                                    var createdJobId: String? = null
                                     val result = try {
                                         val jobId = java.util.UUID.randomUUID().toString()
+                                        createdJobId = jobId
                                         val chapters = req.optJSONArray("chapters")
                                             ?: throw IllegalArgumentException("No chapters selected")
                                         require(chapters.length() in 1..500) { "Select between 1 and 500 chapters" }
@@ -272,6 +274,14 @@ class MainActivity : AppCompatActivity() {
                                             ).result.get()
                                         JSONObject().put("id", id).put("ok", true).put("value", jobId)
                                     } catch (error: Exception) {
+                                        createdJobId?.let { queuedId ->
+                                            try {
+                                                kotlinx.coroutines.runBlocking {
+                                                    MangaDatabase.get(this@MainActivity).jobs()
+                                                        .setState(queuedId, "failed", error.message ?: "Unable to queue")
+                                                }
+                                            } catch (_: Exception) { }
+                                        }
                                         JSONObject().put("id", id).put("ok", false)
                                             .put("error", error.message ?: "Unable to queue")
                                     }

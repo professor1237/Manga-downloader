@@ -8,7 +8,7 @@ data class DownloadJobEntity(@PrimaryKey val id:String,val payload:String,val st
  @Query("SELECT * FROM download_jobs WHERE id=:id LIMIT 1") suspend fun get(id:String):DownloadJobEntity?
  @Query("UPDATE download_jobs SET state=:state,error=:error,updatedAt=:now WHERE id=:id") suspend fun setState(id:String,state:String,error:String?,now:Long=System.currentTimeMillis())
  @Query("UPDATE download_jobs SET state='running',chapterIndex=:chapter,imageIndex=:image,completedImages=:completed,updatedAt=:now WHERE id=:id") suspend fun checkpoint(id:String,chapter:Int,image:Int,completed:Int,now:Long=System.currentTimeMillis())
- @Query("DELETE FROM download_jobs WHERE updatedAt < :cutoff AND state IN ('completed','completed_with_errors','failed')") suspend fun pruneFinished(cutoff:Long)
+ @Query("DELETE FROM download_jobs WHERE updatedAt < :cutoff AND state IN ('completed','completed_with_errors','failed','queued')") suspend fun pruneFinished(cutoff:Long)
 }
 @Database(entities=[DownloadJobEntity::class],version=1,exportSchema=false)
 abstract class MangaDatabase:RoomDatabase(){

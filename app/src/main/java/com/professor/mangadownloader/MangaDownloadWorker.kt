@@ -55,6 +55,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
 
         if (mode !in 1..3 || chapters.length() == 0) {
             dao.setState(id, "failed", "Invalid download request")
+            root.deleteRecursively()
             return@withContext Result.failure()
         }
 
@@ -172,11 +173,13 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                 Result.retry()
             } else {
                 dao.setState(id, "failed", error.message)
+                root.deleteRecursively()
                 failure(error)
                 Result.failure()
             }
         } catch (error: Exception) {
             dao.setState(id, "failed", error.message ?: "Download failed")
+            root.deleteRecursively()
             failure(error)
             Result.failure()
         }
