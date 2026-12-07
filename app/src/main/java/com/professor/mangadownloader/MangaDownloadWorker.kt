@@ -81,7 +81,7 @@ class MangaDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
             manager().notify(NOTIFICATION + 1, NotificationCompat.Builder(applicationContext, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_notify_error).setContentTitle("Manga download failed")
                 .setContentText(e.message?.take(120) ?: "Please retry").setAutoCancel(true).build())
-            Result.retry()
+            Result.failure()
         }
     }
     private fun addPdfPage(doc: PdfDocument, bitmap: android.graphics.Bitmap, number: Int) {
