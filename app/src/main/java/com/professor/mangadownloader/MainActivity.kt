@@ -119,7 +119,9 @@ class MainActivity : AppCompatActivity() {
         bridgeExecutor.execute {
             try {
                 val jobs = kotlinx.coroutines.runBlocking {
-                    MangaDatabase.get(this@MainActivity).jobs().getQueued()
+                    val dao = MangaDatabase.get(this@MainActivity).jobs()
+                    dao.pruneFinished(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
+                    dao.getQueued()
                 }
                 val manager = androidx.work.WorkManager.getInstance(this@MainActivity)
                 for (job in jobs) {
