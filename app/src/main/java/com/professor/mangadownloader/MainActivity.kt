@@ -566,8 +566,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun injectExtractor(tab: BrowserTab) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            android.util.Log.e("MangaExtractor", "WebMessageListener is unavailable; extractor injection skipped")
-            return
+            // Keep the site-level download controls visible even on older
+            // System WebView versions. The Android shim will report a clear
+            // bridge-unavailable error when a download is actually requested.
+            android.util.Log.w("MangaExtractor", "WebMessageListener unavailable; injecting UI without native download support")
         }
         android.util.Log.i("MangaExtractor", "Injecting extractor for ${tab.host} at ${tab.url}")
         val web = tab.webView
