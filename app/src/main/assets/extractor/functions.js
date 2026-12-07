@@ -800,22 +800,24 @@ async function createPdf(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
         return;
     }
     stacker.flush();
-    // Serialize and save before starting another chapter to avoid overlapping
-    // PDF documents and their retained image buffers.
-    let pdfBytes = await pdfDoc.save();
-    await downloadFile(pdfBytes, chapter.value.trim(), "pdf");
+    // A storage or PDF serialization error must not strand the batch UI or
+    // prevent later selected chapters from being processed.
+    try {
+        const pdfBytes = await pdfDoc.save();
+        await downloadFile(pdfBytes, chapter.value.trim(), "pdf");
+    } catch (error) {
+        console.log("Batch PDF save error: " + error);
+        progressBar.failedChapters.push(chapter.value.trim());
+    }
     if(funQueue.length > 0){
         (funQueue.shift())();
     }
-    // enable the button after process is finished
+    // Enable the controls after the final chapter has completed.
     if(progressBar.currentImageNum === progressBar.imageCount){
         batchDownloadFinished(pdfButtonBatch,zipButtonBatch,chapterList,progressBar);
         if(progressBar.failedChapters.length > 0){
-            let str = "";
-            for(let i=0;i<progressBar.failedChapters.length;i++){
-                str += progressBar.failedChapters[i] + "\n";
-            }
-            alert("(Manga Downloader) Couldn't download chapter/s:\n"+str);
+            const uniqueFailed = [...new Set(progressBar.failedChapters)];
+            alert("(Manga Downloader) Couldn't download chapter/s:\n"+uniqueFailed.join("\n"));
         }
     }
 }
@@ -918,22 +920,24 @@ async function createZip(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
         return;
     }
     // Finish and save this chapter before starting another one.
-    zip.end();
-    await zipPromise.then(function(content) {
-        return downloadFile(content, chapter.value.trim(), "zip");
-    });
+    try {
+        zip.end();
+        const content = await zipPromise;
+        await downloadFile(content, chapter.value.trim(), "zip");
+    } catch (error) {
+        console.log("Batch ZIP save error: " + error);
+        progressBar.failedChapters.push(chapter.value.trim());
+        try { zip.terminate(); } catch (_) { }
+    }
     if(funQueue.length > 0){
         (funQueue.shift())();
     }
-    // enable the button after process is finished
+    // Enable the controls after the final chapter has completed.
     if(progressBar.currentImageNum === progressBar.imageCount){
         batchDownloadFinished(pdfButtonBatch,zipButtonBatch,chapterList,progressBar);
         if(progressBar.failedChapters.length > 0){
-            let str = "";
-            for(let i=0;i<progressBar.failedChapters.length;i++){
-                str += progressBar.failedChapters[i] + "\n";
-            }
-            alert("(Manga Downloader) Couldn't download chapter/s:\n"+str);
+            const uniqueFailed = [...new Set(progressBar.failedChapters)];
+            alert("(Manga Downloader) Couldn't download chapter/s:\n"+uniqueFailed.join("\n"));
         }
     }
 }
