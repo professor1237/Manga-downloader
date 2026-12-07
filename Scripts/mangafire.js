@@ -76,7 +76,7 @@ function mangafireF() {
         zipButton.classList.add("md-download-button");
         const link = new URL(elem.getAttribute("href"), window.location.href).href;
         const label = elem.querySelector(".chapter__label");
-        const title = (label ? label.textContent : elem.textContent).trim().replace(/\\s+/g, " ");
+        const title = (label ? label.textContent : elem.textContent).trim().replace(/\s+/g, " ");
         elem.before(pdfButton, zipButton);
         return [link, title];
     };
