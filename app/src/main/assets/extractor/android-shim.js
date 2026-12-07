@@ -8,16 +8,25 @@
         reject(new Error("Android download bridge is unavailable. Update Android System WebView."));
         return;
       }
-      const id=String(nextId++);pending.set(id,{resolve:resolve,reject:reject});
+      const id=String(nextId++);
+      const timer=setTimeout(function(){
+        const task=pending.get(id);
+        if(!task)return;
+        pending.delete(id);
+        task.reject(new Error("Android bridge timed out"));
+      },60000);
+      pending.set(id,{resolve:resolve,reject:reject,timer:timer});
       try {
         nativeBridge.postMessage(JSON.stringify(Object.assign({id:id,cmd:cmd},payload||{})));
       } catch(error) {
+        clearTimeout(timer);
         pending.delete(id);
         reject(error);
       }
     });},
     receive:function(raw){let msg;try{msg=JSON.parse(raw);}catch(e){return;}
       const task=pending.get(String(msg.id));if(!task)return;pending.delete(String(msg.id));
+      clearTimeout(task.timer);
       if(msg.ok)task.resolve(msg.value);else task.reject(new Error(msg.error||"Native request failed"));
     }
   };

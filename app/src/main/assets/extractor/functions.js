@@ -394,6 +394,17 @@ function clearPrefetchImages(urls) {
         imagePrefetchCache.delete(raw.trim().replace(/^http:/i, "https:"));
     }
 }
+// WebMessageListener transports messages through Android's IPC boundary.
+// Bound batch payloads so large selections cannot exceed the message transaction size.
+async function enqueueNativeBatch(mode, chapters) {
+    const serialized = JSON.stringify({ mode: mode, chapters: chapters });
+    const byteLength = new TextEncoder().encode(serialized).length;
+    if (byteLength > 256 * 1024) {
+        throw new Error("This selection is too large for one background request. Select fewer chapters and split the batch.");
+    }
+    return window.MangaNativeBridge.send("enqueueBatch", { mode: mode, chapters: chapters });
+}
+
 // make pdf/zip from images stored in a button
 async function embedImages(pdfButton, zipButton, type, half = false) {
     // Keep Android single-chapter work independent of the WebView lifecycle.
@@ -411,15 +422,12 @@ async function embedImages(pdfButton, zipButton, type, half = false) {
         pdfButton.disabled = true;
         zipButton.disabled = true;
         try {
-            await window.MangaNativeBridge.send("enqueueBatch", {
-                mode: type === 1 ? 3 : 2,
-                chapters: [{
-                    title: String(button.title || "Chapter"),
-                    referrer: String(pdfButton.referrerLink || location.href),
-                    urls: Array.from(images).map(String),
-                    xformMaps: images.xformMaps || null
-                }]
-            });
+            await enqueueNativeBatch(type === 1 ? 3 : 2, [{
+                title: String(button.title || "Chapter"),
+                referrer: String(pdfButton.referrerLink || location.href),
+                urls: Array.from(images).map(String),
+                xformMaps: images.xformMaps || null
+            }]);
             button.textContent = "Queued";
             alert("Chapter queued. Android will save it in the background.");
         } catch (error) {
@@ -573,7 +581,7 @@ async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,p
             xformMaps:ch.imgs && ch.imgs.xformMaps ? ch.imgs.xformMaps : null
         }));
         try {
-            await window.MangaNativeBridge.send("enqueueBatch", {mode:type,chapters});
+            await enqueueNativeBatch(type, chapters);
             // WorkManager owns the job after enqueue. Do not leave the page
             // controls permanently disabled — nothing on this page receives
             // completion events from the background worker.
