@@ -1,9 +1,52 @@
 async function templateF(funcs, groupNames=null) {
+    // Some supported sites build their chapter list after WebView reports
+    // page-finished. Watch for the list instead of silently giving up.
+    function watchForChapterList() {
+        if (funcs.__mdChapterListObserver || !document.documentElement) return;
+        const observer = new MutationObserver(() => {
+            if (!funcs.isChapterListPage()) return;
+            observer.disconnect();
+            funcs.__mdChapterListObserver = null;
+            templateF(funcs, groupNames);
+        });
+        funcs.__mdChapterListObserver = observer;
+        observer.observe(document.documentElement, { childList: true, subtree: true });
+        setTimeout(() => {
+            if (funcs.__mdChapterListObserver === observer) {
+                observer.disconnect();
+                funcs.__mdChapterListObserver = null;
+                console.warn("Manga Downloader: chapter list was not detected within 60 seconds");
+            }
+        }, 60000);
+    }
+
     if (!funcs.isChapterListPage()) {
+        watchForChapterList();
         return;
     }
 
+    // Avoid creating duplicate controls if an adapter re-enters templateF
+    // after its own DOM observer notices a chapter-list mutation.
+    if (document.querySelector("button#md-batch-download-button")) return;
+
     await initOptions();
+
+    // Wait for sites that expand or fetch chapter rows asynchronously. A
+    // timeout/rejection must not suppress every download control when the
+    // chapter-list container itself is already present.
+    if (typeof funcs.waitChaptersLoaded === "function") {
+        try {
+            const ready = await funcs.waitChaptersLoaded();
+            if (!ready) console.warn("Manga Downloader: chapter loading timed out; showing available controls");
+        } catch (error) {
+            console.warn("Manga Downloader: chapter loading check failed; continuing", error);
+        }
+    }
+
+    if (!funcs.isChapterListPage()) {
+        watchForChapterList();
+        return;
+    }
 
     // this is the rows being added or pending
     let rows = [];
@@ -13,20 +56,18 @@ async function templateF(funcs, groupNames=null) {
     let zipButtons = [];
     let numButtonGroups = groupNames === null ? 1 : groupNames.length;
 
-    if ("waitChaptersLoaded" in funcs) {
-        funcs.waitChaptersLoaded().then((ok) => {
-            if (ok) {
-                addNote();
-                addBatchDownload();
-                addDownloadButtons();
-                addErrorDialog();
-            }
-        });
-    } else {
+    try {
         addNote();
         addBatchDownload();
         addDownloadButtons();
         addErrorDialog();
+    } catch (error) {
+        console.error("Manga Downloader: could not initialize chapter download controls", error);
+        document.querySelector("#md-note")?.remove();
+        document.querySelector("#md-batch-holder")?.remove();
+        document.querySelector("#md-floatDiv-download")?.remove();
+        document.querySelector("#md-floatDiv-error")?.remove();
+        watchForChapterList();
     }
 
     // add a note for users
@@ -222,6 +263,7 @@ async function templateF(funcs, groupNames=null) {
         waitNote.textContent = "wait, getting data from all chapters";
         waitNote.id = "md-batch-note";
         let holder = document.createElement("span");
+        holder.id = "md-batch-holder";
         holder.appendChild(batchDownloadButton);
         holder.appendChild(waitNote);
         // append batch button after the note
