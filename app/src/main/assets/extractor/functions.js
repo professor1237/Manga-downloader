@@ -269,6 +269,16 @@ const PREFETCH_PARALLEL = 4;
 const PREFETCH_WINDOW = 8;
 let activePrefetchWindow = null;
 // progress bar follows images as they FINISH downloading (any order);
+async function startNativeDownload(title) {
+    if (!window.MangaNativeBridge) return;
+    try {
+        await window.MangaNativeBridge.send("startDownload", {
+            title: String(title || "Downloading manga").slice(0, 120)
+        });
+    } catch (error) {
+        console.log("Unable to start Android background download service: " + error);
+    }
+}
 function makeFetchProgress(progressBar) {
     return () => {
         progressBar.fetchedNum = (progressBar.fetchedNum || 0) + 1;
@@ -404,6 +414,7 @@ async function embedImages(pdfButton, zipButton, type, half = false) {
     const folder = button.title.trim() + "/";
     const referrerLink = pdfButton.referrerLink;
     let fetchedCount = 0;
+    await startNativeDownload("Downloading " + button.title.trim());
     prefetchImages(button.imgs, referrerLink, () => {
         fetchedCount++;
         const pct = half ? (fetchedCount * 50 / pagesNum) + 50 : fetchedCount * 100 / pagesNum;
@@ -466,6 +477,8 @@ async function embedImages(pdfButton, zipButton, type, half = false) {
 }
 
 async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,progressBar){
+    await startNativeDownload(type === 1 ? "Preparing combined manga PDF" :
+        type === 3 ? "Downloading separate chapter PDFs" : "Downloading chapter ZIP files");
     // PDF batch downloads are intentionally merged into ONE PDF.
     // ZIP downloads keep the original one-file-per-chapter behavior.
     if(type === 1){
