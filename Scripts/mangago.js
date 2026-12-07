@@ -28,7 +28,9 @@ function mangagoF() {
         buttonHolder.style["padding-left"] = "1ch";
         buttonHolder.appendChild(pdfButton);
         buttonHolder.appendChild(zipButton);
-        elem.parentElement.parentElement.parentElement.appendChild(buttonHolder);
+        // Append the controls to this chapter's table row, not the tbody.
+        // A td appended directly to tbody is invalid table markup.
+        elem.parentElement.parentElement.appendChild(buttonHolder);
 
         return [link, title];
     };
