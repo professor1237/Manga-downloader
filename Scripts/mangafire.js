@@ -1,68 +1,83 @@
 function mangafireF() {
     let templateFuncs = {};
-
     let isChapterList = false;
 
+    function getChapterList() {
+        const firstChapter = document.querySelector(".chapter a.chapter__num");
+        return firstChapter ? firstChapter.closest(".chapter-list, .chapters-list, .chapter-list__list, .chapters") ||
+            firstChapter.parentElement.parentElement : null;
+    }
+
     templateFuncs.isChapterListPage = function() {
-        isChapterList = document.querySelector("div.title-detail__list") !== null;
+        isChapterList = document.querySelector(".chapter a.chapter__num") !== null;
         return isChapterList;
     };
 
     templateFuncs.getChapterElems = function(addRowsCallback) {
-        // this is just a convenient place to do this
+        const chapterList = getChapterList();
         const batchButton = document.querySelector("button#md-batch-download-button");
-        batchButton.classList.add("md-download-button");
+        if (batchButton) batchButton.classList.add("md-download-button");
 
         const observer = new MutationObserver((records) => {
-            let addList = [];
-            let removedList = false;
-
+            let changed = false;
+            let removed = false;
             for (const record of records) {
-                record.addedNodes.forEach((node) => {
+                for (const node of record.addedNodes) {
                     if (node.nodeType === Node.ELEMENT_NODE &&
-                        node.classList.contains("title-detail__row")) {
-                        const link = node.querySelector("a.title-detail__row-link");
-                        if (link) {
-                            addList.push(link);
-                        }
+                        (node.matches(".chapter") || node.querySelector(".chapter a.chapter__num"))) {
+                        changed = true;
                     }
-                });
-                record.removedNodes.forEach((node) => {
+                }
+                for (const node of record.removedNodes) {
                     if (node.nodeType === Node.ELEMENT_NODE &&
-                        node.classList.contains("title-detail__row")) {
-                        removedList = true;
+                        (node.matches(".chapter") || node.querySelector(".chapter a.chapter__num"))) {
+                        changed = true;
+                        removed = true;
                     }
-                });
+                }
             }
-            if (addList.length > 0 || removedList) {
-                // A reset rebuilds every surviving row, not only rows added in
-                // the same mutation batch as a removal.
+            if (changed) {
                 addRowsCallback(
-                    removedList ? chapterList.querySelectorAll("a.title-detail__row-link") : addList,
-                    removedList
+                    removed
+                        ? document.querySelectorAll(".chapter a.chapter__num")
+                        : Array.from(records).flatMap(record =>
+                            Array.from(record.addedNodes).flatMap(node => {
+                                if (node.nodeType !== Node.ELEMENT_NODE) return [];
+                                if (node.matches(".chapter")) {
+                                    const link = node.querySelector("a.chapter__num");
+                                    return link ? [link] : [];
+                                }
+                                return Array.from(node.querySelectorAll(".chapter a.chapter__num"));
+                            })
+                        ),
+                    removed
                 );
             }
         });
-        const chapterList = document.querySelector("div.title-detail__list");
-        observer.observe(chapterList, { childList: true });
-
-        return document.querySelectorAll("a.title-detail__row-link");
+        if (chapterList) observer.observe(chapterList, { childList: true, subtree: true });
+        return document.querySelectorAll(".chapter a.chapter__num");
     };
 
     templateFuncs.insertNote = function(note) {
-        let chapterDiv = (document.querySelector("div.title-detail__list"));
-        chapterDiv.parentElement.insertBefore(note, chapterDiv);
+        const firstChapter = document.querySelector(".chapter a.chapter__num");
+        const row = firstChapter && firstChapter.closest(".chapter");
+        const container = row && row.parentElement;
+        if (container && container.parentElement) {
+            container.parentElement.insertBefore(note, container);
+        } else if (row && row.parentElement) {
+            row.parentElement.insertBefore(note, row);
+        } else {
+            document.body.insertBefore(note, document.body.firstChild);
+        }
     };
 
     templateFuncs.processChapterElem = function(elem, pdfButton, zipButton) {
         pdfButton.classList.add("md-download-button");
         zipButton.classList.add("md-download-button");
-
-        let link = elem.href;
-        let title = elem.innerText.trim().replaceAll(/\s+/g, " ");
-
+        const link = new URL(elem.getAttribute("href"), window.location.href).href;
+        const label = elem.querySelector(".chapter__label");
+        const title = (label ? label.textContent : elem.textContent).trim().replace(/\\s+/g, " ");
         elem.before(pdfButton, zipButton);
-
         return [link, title];
     };
 
@@ -75,47 +90,31 @@ function mangafireF() {
                 return;
             }
 
+            let iframe;
             let tid = setTimeout(() => {
-                document.body.removeChild(iframe);
+                if (iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
                 window.removeEventListener("message", handleMessage);
-                reject("Timeout out determining image list URL");
+                reject("Timeout determining image list URL");
             }, 30000);
 
-            let iframeUrl = new URL(chapterUrl, window.location);
+            let iframeUrl = new URL(chapterUrl, window.location.href);
             iframeUrl.hash = "#7d093b4b-ad4c-4790-b0bf-3063fd4c8f67:" + window.location.origin;
-
-            let iframe = document.createElement("iframe");
+            iframe = document.createElement("iframe");
             iframe.src = iframeUrl.href;
             iframe.style.display = "none";
 
             function handleMessage(event) {
-                if (event.origin != iframeUrl.origin) {
-                    return;
-                }
-
-                if (event.source !== iframe.contentWindow) {
-                    return;
-                }
-
-                if (event.data.ident != "7d093b4b-ad4c-4790-b0bf-3063fd4c8f67") {
-                    return;
-                }
-
-                if (event.data.cmd == "done") {
+                if (event.origin !== iframeUrl.origin || event.source !== iframe.contentWindow ||
+                    !event.data || event.data.ident !== "7d093b4b-ad4c-4790-b0bf-3063fd4c8f67") return;
+                if (event.data.cmd === "done") {
                     clearTimeout(tid);
-                    document.body.removeChild(iframe);
+                    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
                     window.removeEventListener("message", handleMessage);
-                    let url = event.data.result;
-                    pageListUrlCache[chapterUrl] = url;
-                    resolve(url);
-                    return;
+                    pageListUrlCache[chapterUrl] = event.data.result;
+                    resolve(event.data.result);
                 }
-
-                console.log("unhandled cmd:", event.data.cmd);
             }
-
             window.addEventListener("message", handleMessage);
-
             document.body.appendChild(iframe);
         });
     }
@@ -126,26 +125,35 @@ function mangafireF() {
             reportProgress(0.5);
             return fetchText(url, chapterUrl).then((text) => {
                 const parsed = JSON.parse(text);
-                let chapImgs = [];
-                for (const page of parsed.data.pages) {
-                    chapImgs.push(page.url);
-                }
-                return chapImgs;
+                return parsed.data.pages.map(page => page.url);
             });
         });
     };
 
     templateF(templateFuncs);
 
-    // handle both deferred loading of the chapter list element and navigation
-    // to chapter list page from non-chapter-list page
-    const rootElem = document.querySelector("div#app-root");
-    if (rootElem) {
-        const observer = new MutationObserver(() => {
-            if (isChapterList != (document.querySelector("div.title-detail__list") !== null)) {
-                templateF(templateFuncs);
-            }
-        });
-        observer.observe(rootElem, { childList: true, subtree: true });
-    }
+    // MangaFire is a client-rendered SPA. Watch the document, not only the
+    // old #app-root node, so chapter rows added after page-finished are found.
+    let lastUrl = window.location.href;
+    let scheduled = false;
+    const observer = new MutationObserver(() => {
+        if (window.location.href !== lastUrl) {
+            lastUrl = window.location.href;
+            isChapterList = false;
+        }
+        if (!scheduled && !document.querySelector("button#md-batch-download-button") &&
+            templateFuncs.isChapterListPage()) {
+            scheduled = true;
+            setTimeout(() => {
+                scheduled = false;
+                if (!document.querySelector("button#md-batch-download-button")) templateF(templateFuncs);
+            }, 100);
+        }
+    });
+    if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true });
+    window.addEventListener("popstate", () => {
+        lastUrl = window.location.href;
+        isChapterList = false;
+        setTimeout(() => templateF(templateFuncs), 100);
+    });
 }
