@@ -22,9 +22,24 @@ function loveheavenF(){
         });
     };
 
-    templateFuncs.getChapterElems = function() {
-        let chapterList = document.querySelector("div#list-chapter table.table");
-        return chapterList.querySelectorAll("tr");
+    templateFuncs.getChapterElems = function(addRowsCallback) {
+        const chapterContainer = document.querySelector("div#list-chapter");
+        if (!chapterContainer) return [];
+
+        const getRows = () => chapterContainer.querySelector("table.table")?.querySelectorAll("tr") || [];
+        const initialRows = getRows();
+        if (initialRows.length > 0) return initialRows;
+
+        // The chapter table may arrive after the container and loading timeout.
+        const observer = new MutationObserver(() => {
+            const rows = getRows();
+            if (rows.length > 0) {
+                observer.disconnect();
+                addRowsCallback(rows, true);
+            }
+        });
+        observer.observe(chapterContainer, { childList: true, subtree: true });
+        return initialRows;
     };
 
     templateFuncs.insertNote = function(note) {
