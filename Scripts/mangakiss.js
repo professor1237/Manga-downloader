@@ -1,5 +1,5 @@
 function mangakissF() {
-    let host = window.location.host;
+    let host = window.location.host.toLowerCase().replace(/^www\./, "");
 
     let templateFuncs = {};
 
