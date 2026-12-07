@@ -22,6 +22,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import android.util.Base64
 import org.json.JSONObject
+import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
@@ -87,13 +88,29 @@ class MainActivity : AppCompatActivity() {
         addressBar.setOnEditorActionListener { _, _, _ -> loadAddress(); true }
 
         if (savedInstanceState == null) {
-            addTab("")
+            val savedTabs = getSharedPreferences("browser_tabs", MODE_PRIVATE)
+                .getString("tab_urls", null)
+            val urls = try {
+                if (savedTabs.isNullOrBlank()) emptyList()
+                else JSONArray(savedTabs).let { array ->
+                    (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
+                }
+            } catch (_: Exception) { emptyList() }
+            if (urls.isEmpty()) {
+                addTab("")
+            } else {
+                urls.forEach { addTab(it) }
+                val selected = getSharedPreferences("browser_tabs", MODE_PRIVATE)
+                    .getInt("active_tab", 0).coerceIn(0, tabs.lastIndex)
+                switchTab(tabs[selected])
+            }
         } else {
             val urls = savedInstanceState.getStringArrayList("tab_urls") ?: arrayListOf("")
             urls.forEach { addTab(it) }
             val selected = savedInstanceState.getInt("active_tab", 0).coerceIn(0, tabs.lastIndex)
             switchTab(tabs[selected])
         }
+        persistTabs()
     }
 
     private fun addTab(initialUrl: String) {
@@ -106,6 +123,7 @@ class MainActivity : AppCompatActivity() {
         configureWebView(tab)
         switchTab(tab)
         if (initialUrl.isNotBlank()) web.loadUrl(initialUrl)
+        persistTabs()
     }
 
     private fun switchTab(tab: BrowserTab) {
@@ -113,6 +131,7 @@ class MainActivity : AppCompatActivity() {
         tabs.forEach { it.webView.visibility = if (it === tab) View.VISIBLE else View.GONE }
         addressBar.setText(tab.url)
         renderTabs()
+        persistTabs()
     }
 
     private fun closeTab(tab: BrowserTab) {
@@ -121,6 +140,7 @@ class MainActivity : AppCompatActivity() {
             tab.url = ""
             tab.host = null
             tab.injectedUrl = null
+            persistTabs()
             return
         }
         val index = tabs.indexOf(tab)
@@ -131,6 +151,7 @@ class MainActivity : AppCompatActivity() {
         tab.webView.destroy()
         if (activeTab === tab) switchTab(tabs[(index - 1).coerceAtLeast(0)])
         else renderTabs()
+        persistTabs()
     }
 
     private fun renderTabs() {
@@ -150,6 +171,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun persistTabs() {
+        if (!::tabsContainer.isInitialized) return
+        val urls = JSONArray()
+        tabs.forEach { urls.put(it.url) }
+        getSharedPreferences("browser_tabs", MODE_PRIVATE).edit()
+            .putString("tab_urls", urls.toString())
+            .putInt("active_tab", tabs.indexOf(activeTab).coerceAtLeast(0))
+            .apply()
+    }
+
     private fun configureWebView(tab: BrowserTab) {
         val web = tab.webView
         CookieManager.getInstance().setAcceptCookie(true)
@@ -160,6 +191,8 @@ class MainActivity : AppCompatActivity() {
         web.settings.javaScriptCanOpenWindowsAutomatically = false
         web.settings.setSupportMultipleWindows(false)
         web.settings.mediaPlaybackRequiresUserGesture = true
+        // Keep the WebView renderer at important priority while downloads run off-screen.
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             val sub = assets.open("extractor/Scripts/mangafire_subframe.js")
@@ -286,6 +319,7 @@ class MainActivity : AppCompatActivity() {
                 tab.injectedUrl = null
                 tab.host = try { Uri.parse(url).host?.lowercase() } catch (_: Exception) { null }
                 tab.url = url
+                persistTabs()
                 if (activeTab === tab) {
                     addressBar.setText(url)
                     renderTabs()
@@ -294,6 +328,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 tab.url = url
+                persistTabs()
                 if (activeTab === tab) addressBar.setText(url)
                 if (isSupportedHost(tab.host) && url != tab.injectedUrl) {
                     tab.injectedUrl = url
