@@ -331,15 +331,20 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                         ?: throw IllegalStateException("Unable to decode image page ${pageIndex + 1}")
 
                     try {
-                        val height = (bitmap.height.toDouble() * PDF_PAGE_WIDTH / bitmap.width)
-                            .toInt().coerceIn(1, 14_000)
+                        // Fit within the PDF page bounds without stretching tall manga strips.
+                        val scale = minOf(
+                            PDF_PAGE_WIDTH.toDouble() / bitmap.width,
+                            14_000.0 / bitmap.height
+                        )
+                        val pageWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
+                        val pageHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
                         val page = document.startPage(
-                            PdfDocument.PageInfo.Builder(PDF_PAGE_WIDTH, height, pageNumber++).create()
+                            PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber++).create()
                         )
                         page.canvas.drawBitmap(
                             bitmap,
                             null,
-                            Rect(0, 0, PDF_PAGE_WIDTH, height),
+                            Rect(0, 0, pageWidth, pageHeight),
                             Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                         )
                         document.finishPage(page)
