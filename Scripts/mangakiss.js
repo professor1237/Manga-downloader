@@ -4,8 +4,7 @@ function mangakissF() {
     let templateFuncs = {};
 
     templateFuncs.isChapterListPage = function() {
-        // determined in wait function
-        return true;
+        return document.querySelector("div.listing-chapters_wrap") !== null;
     };
 
     templateFuncs.waitChaptersLoaded = function() {
@@ -93,8 +92,29 @@ function mangakissF() {
         });
     };
 
-    templateFuncs.getChapterElems = function() {
-        return document.querySelectorAll("li.wp-manga-chapter");
+    templateFuncs.getChapterElems = function(addRowsCallback) {
+        const chapterList = document.querySelector("div.listing-chapters_wrap");
+        if (!chapterList) return [];
+
+        // These sites can append chapter rows after the initial page load.
+        const observer = new MutationObserver((records) => {
+            let changed = false;
+            for (const record of records) {
+                for (const node of record.addedNodes) {
+                    if (node.nodeType === Node.ELEMENT_NODE &&
+                        (node.matches("li.wp-manga-chapter") ||
+                         node.querySelector("li.wp-manga-chapter"))) changed = true;
+                }
+                for (const node of record.removedNodes) {
+                    if (node.nodeType === Node.ELEMENT_NODE &&
+                        (node.matches("li.wp-manga-chapter") ||
+                         node.querySelector("li.wp-manga-chapter"))) changed = true;
+                }
+            }
+            if (changed) addRowsCallback(chapterList.querySelectorAll("li.wp-manga-chapter"), true);
+        });
+        observer.observe(chapterList, { childList: true, subtree: true });
+        return chapterList.querySelectorAll("li.wp-manga-chapter");
     };
 
     templateFuncs.insertNote = function(note) {
