@@ -233,6 +233,12 @@ class MainActivity : AppCompatActivity() {
                                 ContextCompat.startForegroundService(this@MainActivity, intent)
                                 replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).toString())
                             }
+                            "finishDownload" -> {
+                                startService(Intent(this@MainActivity, DownloadService::class.java).apply {
+                                    action = DownloadService.ACTION_FINISH
+                                })
+                                replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).toString())
+                            }
                             "reportProgress" -> {
                                 val progress = req.optInt("progress", -1).coerceIn(0, 100)
                                 val detail = req.optString("detail")
@@ -555,7 +561,6 @@ class MainActivity : AppCompatActivity() {
         }
         runOnUiThread {
             Toast.makeText(this, "Saved to Downloads/Manga Downloader", Toast.LENGTH_SHORT).show()
-            startService(Intent(this, DownloadService::class.java).apply { action = DownloadService.ACTION_FINISH })
         }
     }
 
