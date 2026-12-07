@@ -433,7 +433,6 @@ async function templateF(funcs, groupNames=null) {
 
         for (let i=iStart; i<pdfButtons.length; i++) {
             let option = document.createElement("option");
-            option.index = i;
             let pdfButton = pdfButtons[i][0];
             option.textContent = pdfButton.title;
             option.value = pdfButton.title;
