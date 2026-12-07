@@ -35,10 +35,16 @@ function mangafireF() {
                 });
             }
             if (addList.length > 0 || removedList) {
-                addRowsCallback(addList, removedList);
+                // A reset rebuilds every surviving row, not only rows added in
+                // the same mutation batch as a removal.
+                addRowsCallback(
+                    removedList ? chapterList.querySelectorAll("a.title-detail__row-link") : addList,
+                    removedList
+                );
             }
         });
-        observer.observe(document.querySelector("div.title-detail__list"), { childList: true });
+        const chapterList = document.querySelector("div.title-detail__list");
+        observer.observe(chapterList, { childList: true });
 
         return document.querySelectorAll("a.title-detail__row-link");
     };
