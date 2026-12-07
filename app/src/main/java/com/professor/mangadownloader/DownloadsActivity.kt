@@ -37,6 +37,7 @@ class DownloadsActivity : AppCompatActivity() {
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
             setBackgroundColor(Color.rgb(11, 16, 32))
         }
         val header = LinearLayout(this).apply {
@@ -162,8 +163,10 @@ class DownloadsActivity : AppCompatActivity() {
         })
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; this.progress = percent
-            progressTintList = ContextCompat.getColorStateList(this@DownloadsActivity, android.R.color.holo_purple)
-            progressBackgroundTintList = ContextCompat.getColorStateList(this@DownloadsActivity, android.R.color.darker_gray)
+            progressTintList = android.content.res.ColorStateList.valueOf(
+                if (job.state == "completed") 0xFF69D6B0.toInt() else 0xFF8B7CFF.toInt()
+            )
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF263653.toInt())
         }
         card.addView(progress, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(7) })
         job.error?.takeIf { it.isNotBlank() }?.let { error ->

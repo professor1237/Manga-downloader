@@ -197,18 +197,37 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderTabs() {
         tabsContainer.removeAllViews()
+        val density = resources.displayMetrics.density
+        fun px(value: Int) = (value * density).toInt()
         tabs.forEach { tab ->
+            val active = tab === activeTab
             val label = tab.host?.removePrefix("www.") ?: "New tab"
-            val button = Button(this).apply {
-                text = (if (tab === activeTab) "● " else "") + label.take(17) + "  ×"
-                isAllCaps = false
-                textSize = 12f
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(px(14), 0, px(4), 0)
+                setBackgroundResource(if (active) R.drawable.bg_tab_active else R.drawable.bg_tab)
                 setOnClickListener { switchTab(tab) }
                 setOnLongClickListener { closeTab(tab); true }
             }
-            tabsContainer.addView(button, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
+            chip.addView(TextView(this).apply {
+                text = label.take(18)
+                textSize = 13f
+                maxLines = 1
+                if (active) typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(ContextCompat.getColor(this@MainActivity, if (active) R.color.md_text else R.color.md_text_dim))
+            })
+            chip.addView(TextView(this).apply {
+                text = "×"
+                textSize = 18f
+                gravity = android.view.Gravity.CENTER
+                contentDescription = "Close tab"
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.md_text_dim))
+                setOnClickListener { closeTab(tab) }
+            }, LinearLayout.LayoutParams(px(32), ViewGroup.LayoutParams.MATCH_PARENT))
+            tabsContainer.addView(chip, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, px(34)
+            ).apply { marginEnd = px(8) })
         }
     }
 
