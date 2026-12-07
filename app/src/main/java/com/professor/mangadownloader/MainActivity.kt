@@ -597,9 +597,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         saves.keys.toList().forEach { saveAbort(it) }
-        // The WebView owns the extraction JavaScript. If the activity is destroyed,
-        // that work cannot safely continue; stop its progress service and wake lock too.
-        stopService(Intent(this, DownloadService::class.java))
+        // Native WorkManager downloads are independent of this Activity lifecycle.
         uiHandler.removeCallbacksAndMessages(null)
         bridgeExecutor.shutdownNow()
         tabs.forEach { it.webView.stopLoading(); it.webView.destroy() }
