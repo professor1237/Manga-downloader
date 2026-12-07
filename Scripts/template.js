@@ -489,6 +489,9 @@ async function templateF(funcs, groupNames=null) {
             option.textContent = pdfButton.title;
             option.value = pdfButton.title;
             option.ref = pdfButton.referrerLink;
+            // Keep the option linked to its source button set. Batch image
+            // preparation uses this index to resolve the selected chapter.
+            option.index = i;
             floatDivChapterList.appendChild(option);
         }
 
