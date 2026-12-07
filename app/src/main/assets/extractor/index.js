@@ -17,7 +17,6 @@ if(document.querySelector("span#azerty") === null){
         case "mangakiss.org":
         case "toonily.com":
         case "toongod.org":
-        case "www.toongod.org":
         case "manhuaplus.com":
         case "manhuaus.com":
             mangakissF();
