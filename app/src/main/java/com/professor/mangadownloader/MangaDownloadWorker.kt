@@ -237,6 +237,9 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                     waitForRateLimit(imageUrl, rateLimit)
                     active()
                     fetch(imageUrl, referrer, userAgent, part)
+                    if (imageExtension(part) == ".img") {
+                        throw IllegalStateException("Server did not return a recognized image page")
+                    }
                     if (imageUrl.contains("cspiclink")) {
                         val maps = chapter.optJSONObject("xformMaps")
                             ?: throw IllegalStateException("Mangago image transformation data is missing")
@@ -461,8 +464,12 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte() -> ".jpg"
             String(header, 0, 4) == "RIFF" && String(header, 8, 4) == "WEBP" -> ".webp"
             String(header, 0, 3) == "GIF" -> ".gif"
+            header[0] == 0x42.toByte() && header[1] == 0x4D.toByte() -> ".bmp"
+            header[0] == 0x49.toByte() && header[1] == 0x49.toByte() && header[2] == 42.toByte() -> ".tif"
+            header[0] == 0x4D.toByte() && header[1] == 0x4D.toByte() && header[3] == 42.toByte() -> ".tif"
             String(header, 4, 4) == "ftyp" && String(header, 8, 4) in setOf("avif", "avis") -> ".avif"
             String(header, 4, 4) == "ftyp" && String(header, 8, 4).startsWith("hei") -> ".heic"
+            String(header).trimStart().lowercase().let { it.startsWith("<svg") || (it.startsWith("<?xml") && it.contains("<svg")) } -> ".svg"
             else -> ".img"
         }
     }
