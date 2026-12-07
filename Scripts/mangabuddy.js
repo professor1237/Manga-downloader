@@ -114,9 +114,9 @@ function mangabuddyF() {
     if (nextDiv) {
         const observer = new MutationObserver((records) => {
             let nav = false;
-            for (record of records) {
+            for (const record of records) {
                 record.addedNodes.forEach((elem) => {
-                    if (elem.matches("div.bg-bg")) {
+                    if (elem.nodeType === Node.ELEMENT_NODE && elem.matches("div.bg-bg")) {
                         nav = true;
                     }
                 });
