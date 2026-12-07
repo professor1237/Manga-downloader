@@ -84,6 +84,9 @@ class MainActivity : AppCompatActivity() {
         downloadProgress = findViewById(R.id.downloadProgress)
 
         findViewById<Button>(R.id.goButton).setOnClickListener { loadAddress() }
+        findViewById<Button>(R.id.downloadsButton).setOnClickListener {
+            startActivity(Intent(this, DownloadsActivity::class.java))
+        }
         findViewById<Button>(R.id.newTabButton).setOnClickListener { addTab("") }
         addressBar.setOnEditorActionListener { _, _, _ -> loadAddress(); true }
 
