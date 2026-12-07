@@ -73,31 +73,6 @@ function imageToJpeg(imageBytes) {
         canvas.getContext("2d").drawImage(image, 0, 0)
     });
 }
-// PDF output can retain every embedded image until serialization. Downscale each
-// page before embedding so a modest chapter cannot exhaust Android WebView memory.
-// ZIP output deliberately keeps the original image bytes.
-async function imageToPdfJpeg(imageBytes, maxDimension = 4000, quality = 0.95) {
-    const bitmap = await createImageBitmap(new Blob([imageBytes]));
-    try {
-        const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
-        const width = Math.max(1, Math.round(bitmap.width * scale));
-        const height = Math.max(1, Math.round(bitmap.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const context = canvas.getContext("2d", { alpha: false });
-        if (!context) throw new Error("Unable to create PDF image canvas");
-        context.fillStyle = "#fff";
-        context.fillRect(0, 0, width, height);
-        context.drawImage(bitmap, 0, 0, width, height);
-        const blob = await new Promise((resolve, reject) =>
-            canvas.toBlob(value => value ? resolve(value) : reject(new Error("PDF image compression failed")), "image/jpeg", quality)
-        );
-        return new Uint8Array(await blob.arrayBuffer());
-    } finally {
-        bitmap.close();
-    }
-}
 // Function wrapping code.
 // fn - reference to function.
 // context - what you want "this" to be.
@@ -457,8 +432,9 @@ async function embedImages(pdfButton, zipButton, type, half = false) {
                 entry.push(imageBytes, true);
             } else {
                 // Only one decoded page is held for PDF conversion at a time.
-                const pdfBytes = await imageToPdfJpeg(imageBytes);
-                const embedded = await pdfDoc.embedJpg(pdfBytes);
+                const embedded = isJPEG(imageBytes)
+                    ? await pdfDoc.embedJpg(imageBytes)
+                    : await pdfDoc.embedPng(imageBytes);
                 stacker.add(embedded);
             }
             imageBytes = null;
@@ -689,8 +665,9 @@ async function batchCreateMergedPdf(pdfButtonBatch,zipButtonBatch,chapterList,pr
 
                 let image;
                 try {
-                    const pdfImageBytes = await imageToPdfJpeg(imageBytes);
-                    image = await pdfDoc.embedJpg(pdfImageBytes);
+                    image = isJPEG(imageBytes)
+                        ? await pdfDoc.embedJpg(imageBytes)
+                        : await pdfDoc.embedPng(imageBytes);
                 } catch(error) {
                     console.log("Merged PDF embed error: "+error);
                     progressBar.failedChapters.push(chapter.value.trim());
@@ -789,8 +766,7 @@ async function createPdf(pdfButtonBatch,zipButtonBatch,chapterList,chapter,refer
                 image = await pdfDoc.embedPng(imageBytes);
             } else {
                 const converted = await imageToJpeg(imageBytes);
-                const pdfImageBytes = await imageToPdfJpeg(converted, 4000, 0.95);
-                image = await pdfDoc.embedJpg(pdfImageBytes);
+                image = await pdfDoc.embedJpg(converted);
             }
         } catch (error) {
             console.log("Batch embed error: " + error);
