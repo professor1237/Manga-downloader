@@ -106,6 +106,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                 }
                 active()
                 val output = File(root, "combined.tmp")
+                showProgress(notification("Building PDF…", done, total))
                 makePdf(chapters, root, output, null)
                 publish(output, "Manga-Collection.pdf", "application/pdf")
             } else {
@@ -240,11 +241,12 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
 
         // Download a small number of pages concurrently. This overlaps network
         // latency without creating an unbounded number of sockets or image buffers.
-        val parallelism = Semaphore(3)
+        val parallelism = Semaphore(5)
         val progressLock = Mutex()
         var done = startingDone
         var lastPersisted = startingDone
         var lastNotificationAt = 0L
+        var lastPersistedAt = 0L
 
         coroutineScope {
             (0 until urls.length()).map { pageIndex ->
@@ -274,14 +276,15 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
 
                         progressLock.withLock {
                             done++
-                            // Persist in small batches to avoid a database write for
-                            // every single page. The files themselves are durable checkpoints.
-                            if (done - lastPersisted >= 4) {
+                            val now = SystemClock.elapsedRealtime()
+                            // Persist often enough for smooth progress (every few pages or
+                            // ~0.4s). The page files themselves are the durable checkpoints.
+                            if (done - lastPersisted >= 4 || now - lastPersistedAt >= 400L) {
                                 MangaDatabase.get(applicationContext).jobs()
                                     .checkpoint(id, chapterIndex, pageIndex + 1, done)
                                 lastPersisted = done
+                                lastPersistedAt = now
                             }
-                            val now = SystemClock.elapsedRealtime()
                             if (now - lastNotificationAt >= 500L) {
                                 showProgress(
                                     notification(
@@ -359,16 +362,16 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
 
     private fun fetch(raw: String, referrer: String, userAgent: String, output: File) {
         var url = https(raw)
-        https(referrer)
+        val referrerUrl = https(referrer)
 
         for (redirect in 0..5) {
             val connection = url.openConnection() as HttpURLConnection
+            var reusable = false
             try {
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 20_000
                 connection.readTimeout = 30_000
                 connection.setRequestProperty("User-Agent", userAgent)
-                val referrerUrl = https(referrer)
                 val requestReferer = if (url.host.equals(referrerUrl.host, ignoreCase = true)) {
                     referrer
                 } else {
@@ -403,7 +406,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
 
                 FileOutputStream(output).use { file ->
                     connection.inputStream.use { input ->
-                        val buffer = ByteArray(16 * 1024)
+                        val buffer = ByteArray(64 * 1024)
                         var total = 0
                         while (true) {
                             val count = input.read(buffer)
@@ -413,12 +416,13 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                             file.write(buffer, 0, count)
                         }
                     }
-                    file.fd.sync()
                 }
                 if (output.length() == 0L) throw IOException("Empty image response")
+                // Fully read: leave the socket open so the next page reuses the TLS connection.
+                reusable = true
                 return
             } finally {
-                connection.disconnect()
+                if (!reusable) connection.disconnect()
             }
         }
         throw IOException("Unable to complete image request")
