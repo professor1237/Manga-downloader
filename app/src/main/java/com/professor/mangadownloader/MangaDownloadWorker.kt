@@ -68,7 +68,7 @@ class MangaDownloadWorker(c:Context,p:WorkerParameters):CoroutineWorker(c,p){
     c.instanceFollowRedirects=false;c.connectTimeout=20000;c.readTimeout=30000;c.setRequestProperty("User-Agent",agent);c.setRequestProperty("Referer",ref)
     CookieManager.getInstance().getCookie(url.toString())?.let{c.setRequestProperty("Cookie",it)}
     val code=c.responseCode
-    if(code in 300..399){if(r==5)throw IOException("Too many redirects");url=https(URL(url,c.getHeaderField("Location")?:throw IOException("Missing redirect")));continue}
+    if(code in 300..399){if(r==5)throw IOException("Too many redirects");url=https(URL(url,c.getHeaderField("Location")?:throw IOException("Missing redirect")).toString());continue}
     if(code==429||code==408||code>=500){c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(1,60)?.let{Thread.sleep(it*1000)};throw IOException("Temporary image server response HTTP "+code)}
     if(code !in 200..299)throw IllegalStateException("Image server returned HTTP "+code)
     if(c.contentLengthLong>MAX_IMAGE)throw IllegalStateException("Image exceeds 32 MB")
