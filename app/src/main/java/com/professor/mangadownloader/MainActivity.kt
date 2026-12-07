@@ -676,6 +676,17 @@ class MainActivity : AppCompatActivity() {
         val s = saves.remove(sid) ?: throw IllegalStateException("Unknown save session")
         try {
             s.out.close()
+            val storedBytes = contentResolver.openInputStream(s.uri)?.use { input ->
+                val buffer = ByteArray(16 * 1024)
+                var count = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    count += read
+                }
+                count
+            } ?: throw IllegalStateException("Unable to verify saved output")
+            if (storedBytes != s.total) throw IllegalStateException("Saved output verification failed")
             val updated = contentResolver.update(s.uri, android.content.ContentValues().apply {
                 put(MediaStore.Downloads.IS_PENDING, 0)
             }, null, null)
