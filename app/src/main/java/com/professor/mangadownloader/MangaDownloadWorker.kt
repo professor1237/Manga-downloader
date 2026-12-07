@@ -58,6 +58,16 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
 
         val failedChapters = mutableListOf<String>()
         try {
+            val previousFailures = record.error?.let { org.json.JSONArray(it) }
+            if (previousFailures != null) {
+                for (index in 0 until previousFailures.length()) {
+                    failedChapters.add(previousFailures.optString(index))
+                }
+            }
+        } catch (_: Exception) {
+            // A normal transient error message is not a serialized chapter-failure list.
+        }
+        try {
             dao.setState(id, "running", record.error)
             setForeground(notification("Preparing download", record.completedImages, total))
             var done = record.completedImages
