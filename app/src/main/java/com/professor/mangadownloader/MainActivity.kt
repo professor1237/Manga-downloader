@@ -130,6 +130,11 @@ class MainActivity : AppCompatActivity() {
                 for (job in jobs) {
                     val work = androidx.work.OneTimeWorkRequestBuilder<MangaDownloadWorker>()
                         .setInputData(androidx.work.workDataOf("jobId" to job.id))
+                        .setConstraints(
+                            androidx.work.Constraints.Builder()
+                                .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+                                .build()
+                        )
                         .setBackoffCriteria(
                             androidx.work.BackoffPolicy.EXPONENTIAL,
                             30,
@@ -237,24 +242,6 @@ class MainActivity : AppCompatActivity() {
         // Allow inactive tabs to be deprioritized so multiple tabs use less memory.
         web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
 
-        // Capture extractor failures from JavaScript. Without this, a failed
-        // adapter or syntax/runtime exception is invisible in Android Logcat.
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                val priority = when (message.messageLevel()) {
-                    ConsoleMessage.MessageLevel.ERROR -> android.util.Log.ERROR
-                    ConsoleMessage.MessageLevel.WARNING -> android.util.Log.WARN
-                    else -> android.util.Log.DEBUG
-                }
-                android.util.Log.println(
-                    priority,
-                    "MangaExtractor",
-                    "${message.message()} (${message.sourceId()}:${message.lineNumber()})"
-                )
-                return true
-            }
-        }
-
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             val sub = assets.open("extractor/Scripts/mangafire_subframe.js")
                 .bufferedReader().use { it.readText() }
@@ -327,7 +314,12 @@ class MainActivity : AppCompatActivity() {
                                         }
                                         val work = androidx.work.OneTimeWorkRequestBuilder<MangaDownloadWorker>()
                                             .setInputData(androidx.work.workDataOf("jobId" to jobId))
-                                            .setBackoffCriteria(
+                                            .setConstraints(
+                            androidx.work.Constraints.Builder()
+                                .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+                                .build()
+                        )
+                        .setBackoffCriteria(
                                                 androidx.work.BackoffPolicy.EXPONENTIAL,
                                                 30,
                                                 java.util.concurrent.TimeUnit.SECONDS
@@ -450,7 +442,22 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Update Android System WebView to use the secure extractor.", Toast.LENGTH_LONG).show()
         }
 
+        // One client only: a second assignment would silently replace the console logger.
         web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                val priority = when (message.messageLevel()) {
+                    ConsoleMessage.MessageLevel.ERROR -> android.util.Log.ERROR
+                    ConsoleMessage.MessageLevel.WARNING -> android.util.Log.WARN
+                    else -> android.util.Log.DEBUG
+                }
+                android.util.Log.println(
+                    priority,
+                    "MangaExtractor",
+                    "${message.message()} (${message.sourceId()}:${message.lineNumber()})"
+                )
+                return true
+            }
+
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
                 // Block ad pop-ups and unsolicited new-window redirects.
                 return false

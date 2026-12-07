@@ -60,6 +60,9 @@ class DownloadService : Service() {
                     val manager = getSystemService(NotificationManager::class.java)
                     manager.notify(NOTIFICATION_ID, completedNotification())
                     stopForeground(STOP_FOREGROUND_DETACH)
+                    // A start command already queued behind this one must call
+                    // startForeground() again, not just notify().
+                    foregroundStarted = false
                 }
                 stopSelfResult(startId)
                 return START_NOT_STICKY
@@ -71,7 +74,11 @@ class DownloadService : Service() {
                 currentTitle = "Download interrupted — reopen the app to retry"
                 ensureForeground(0, true)
                 releaseWakeLock()
+                // Replace the ongoing progress notification so it can be dismissed.
+                getSystemService(NotificationManager::class.java)
+                    .notify(NOTIFICATION_ID, completedNotification(currentTitle))
                 stopForeground(STOP_FOREGROUND_DETACH)
+                foregroundStarted = false
                 stopSelfResult(startId)
                 return START_NOT_STICKY
             }
@@ -118,7 +125,7 @@ class DownloadService : Service() {
             .build()
     }
 
-    private fun completedNotification(): Notification {
+    private fun completedNotification(text: String = "Download finished"): Notification {
         val openIntent = Intent(this, MainActivity::class.java)
         val pending = PendingIntent.getActivity(
             this, 0, openIntent,
@@ -127,7 +134,7 @@ class DownloadService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("Manga Downloader+")
-            .setContentText("Download finished")
+            .setContentText(text)
             .setContentIntent(pending)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -161,6 +168,20 @@ class DownloadService : Service() {
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
+    }
+
+    // Android 15+: dataSync foreground services have a time limit. The system calls
+    // onTimeout() and the service must stop promptly or the app is killed with an error.
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        activeDownloads = 0
+        releaseWakeLock()
+        getSystemService(NotificationManager::class.java).notify(
+            NOTIFICATION_ID,
+            completedNotification("Download paused by Android's time limit — reopen the app to continue")
+        )
+        stopForeground(STOP_FOREGROUND_DETACH)
+        foregroundStarted = false
+        stopSelf()
     }
 
     override fun onDestroy() {
