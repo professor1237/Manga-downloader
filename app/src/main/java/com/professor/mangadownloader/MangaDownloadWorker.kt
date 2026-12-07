@@ -88,7 +88,12 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         try {
             dao.setState(id, "running", record.error)
             setForeground(notification("Preparing download", record.completedImages, total))
-            var done = record.completedImages
+            // Reconcile durable page files after a process stop. A page may have
+            // finished writing just before the last batched Room progress update.
+            var done = maxOf(
+                record.completedImages,
+                root.walkTopDown().count { it.isFile && it.extension == "img" }
+            )
 
             if (mode == 1) {
                 // A combined PDF needs all chapters before it can be finalized.
