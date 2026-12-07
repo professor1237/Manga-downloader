@@ -72,7 +72,7 @@ function mangafireF() {
         holder.style.cssText = "position:absolute;left:-100000px;top:0;width:1px;height:1px;overflow:hidden";
         const sortedChapters = Array.from(all.values()).sort((a, b) => {
             const chapterNumber = (title) => {
-                const match = title.match(/(?:ch(?:apter)?\\.?\\s*)?(\\d+(?:\\.\\d+)?)/i);
+                const match = title.match(/(?:ch(?:apter)?\.?\s*)?(\d+(?:\.\d+)?)/i);
                 return match ? Number(match[1]) : Number.NEGATIVE_INFINITY;
             };
             return chapterNumber(b.title) - chapterNumber(a.title);
@@ -150,7 +150,7 @@ function mangafireF() {
         const chapterNumber = (link) => {
             const label = link.querySelector(".chapter__label");
             const title = (label ? label.textContent : link.textContent).trim();
-            const match = title.match(/(?:ch(?:apter)?\\.?\\s*)?(\\d+(?:\\.\\d+)?)/i);
+            const match = title.match(/(?:ch(?:apter)?\.?\s*)?(\d+(?:\.\d+)?)/i);
             return match ? Number(match[1]) : Number.NEGATIVE_INFINITY;
         };
         return Array.from(byHref.values()).sort((a, b) => chapterNumber(b) - chapterNumber(a));
