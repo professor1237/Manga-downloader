@@ -102,4 +102,26 @@ if(document.querySelector("span#azerty") === null){
             }
             break;
     }
+
+    // Last-resort adapter for supported sites that use the common Madara
+    // chapter-list markup but have drifted from their site's original selector.
+    // This does not run on reader pages: an actual chapter row is required.
+    function tryGenericMadaraAdapter() {
+        if (document.querySelector("button#md-batch-download-button")) return true;
+        const chapterRow = document.querySelector(
+            "div.listing-chapters_wrap li.wp-manga-chapter, ul.version-chap li.wp-manga-chapter"
+        );
+        if (!chapterRow) return false;
+        console.info("Manga Downloader: using generic Madara chapter-list fallback on " + host);
+        mangakissF();
+        return true;
+    }
+
+    if (!tryGenericMadaraAdapter() && document.documentElement) {
+        const fallbackObserver = new MutationObserver(() => {
+            if (tryGenericMadaraAdapter()) fallbackObserver.disconnect();
+        });
+        fallbackObserver.observe(document.documentElement, { childList: true, subtree: true });
+        setTimeout(() => fallbackObserver.disconnect(), 60000);
+    }
 }
