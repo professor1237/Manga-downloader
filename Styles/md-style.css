@@ -1,198 +1,247 @@
+/* Manga Downloader+ — polished controls for supported manga sites */
+:root {
+    --md-ink: #172033;
+    --md-muted: #64748b;
+    --md-panel: #111a2e;
+    --md-panel-soft: #1a2740;
+    --md-border: #34435f;
+    --md-accent: #7968f5;
+    --md-accent-bright: #9b8cff;
+    --md-surface: #f8f9ff;
+}
+
 .md-download-button {
-    border: 1px solid #1d1d1d;
-    background-color: #f4f4f4;
-    color: #000000;
-    padding: 0 10px;
+    appearance: none;
+    border: 1px solid #6c5ce7 !important;
+    border-radius: 9px !important;
+    background: linear-gradient(135deg, #7968f5, #5c4bd6) !important;
+    color: #fff !important;
+    padding: 8px 13px !important;
+    min-height: 36px;
+    font: 700 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif !important;
+    letter-spacing: .01em;
+    box-shadow: 0 3px 10px rgba(75, 61, 190, .2);
+    cursor: pointer;
+    transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
 }
-
 .md-download-button:hover {
-    border: 1px solid #000000;
-    background-color: #dfdfdf;
-    color: #000000;
+    filter: brightness(1.09);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(75, 61, 190, .28);
 }
-
+.md-download-button:active { transform: translateY(0); }
 .md-download-button:disabled,
-.md-download-button[disabled]{
-    border: 1px solid #999999;
-    background-color: #999999;
-    color: #666666;
+.md-download-button[disabled] {
+    border-color: #9aa4b7 !important;
+    background: #aab2c2 !important;
+    color: #eef1f7 !important;
+    box-shadow: none;
+    cursor: not-allowed;
+    filter: none;
+    transform: none;
 }
-
-.md-error-button {
-    width: 50%;
-}
+.md-error-button { width: 50%; }
 
 .md-mangakakalot-highlight:hover {
-    background: rgba(255, 115, 0, 0.09);
+    background: rgba(121, 104, 245, .10);
 }
-
 .md-highlight:hover {
-    background: rgba(255, 255, 255, 0.274);
+    background: rgba(121, 104, 245, .08);
 }
 
 .md-float-modal {
-    display: none; /* Hidden by default */
-    position: fixed; /* Stay in place */
+    display: none;
+    position: fixed;
     inset: 0;
+    z-index: 2147483000;
+    box-sizing: border-box;
     width: 100%;
     height: 100%;
+    padding: 16px;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
-    background-color: rgb(0,0,0); /* Fallback color */
-    background-color: rgba(0,0,0,0.4); /* Black w/ opacity */
+    background: rgba(5, 10, 22, .76);
+    backdrop-filter: blur(7px);
 }
+.md-float-modal-download { z-index: 2147483000; }
+.md-float-modal-error { z-index: 2147483001; }
 
-.md-float-modal-download {
-    z-index: 999; /* Sit on top */
-}
-
-.md-float-modal-error {
-    z-index: 1000; /* Sit way on top */
-}
-
-/* Modal Content/Box */
 .md-float-modal-content {
-    background-color: #fefefe;
-    color: #000000;
-    padding: 20px;
-    border: 1px solid #888;
+    box-sizing: border-box;
+    color: var(--md-ink);
+    background: var(--md-surface);
+    border: 1px solid rgba(255,255,255,.24);
+    border-radius: 18px;
+    padding: 22px;
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    box-shadow: 0 24px 70px rgba(0,0,0,.34);
 }
-
 .md-float-modal-download-content {
     position: relative;
-    box-sizing: border-box;
-    margin: 16px auto;
-    width: min(80%, 760px);
-    max-height: calc(100vh - 32px);
-    max-height: calc(100dvh - 32px);
+    margin: 4vh auto;
+    width: min(92%, 720px);
+    max-height: 90vh;
+    max-height: 90dvh;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
 }
-
 .md-float-modal-error-content {
-    margin: 50% auto;
-    width: 40%;
+    margin: 24vh auto;
+    width: min(92%, 440px);
 }
 
-/* The Close Button */
 .md-float-close {
-    color: #555;
+    appearance: none;
+    color: #536078;
     float: right;
     position: sticky;
     top: 0;
-    z-index: 2;
-    font-size: 28px;
-    font-weight: bold;
-    line-height: 24px;
+    z-index: 3;
+    font: 700 25px/1 system-ui, sans-serif;
+    border: 0;
+    border-radius: 9px;
     margin: -8px -8px 8px 8px;
-    padding: 4px 8px;
-    background: #fefefe;
-}
-
-.md-float-close:hover,
-.md-float-close:focus {
-    color: black;
-    text-decoration: none;
+    padding: 7px 10px;
+    background: rgba(226, 230, 241, .92);
     cursor: pointer;
 }
+.md-float-close:hover,
+.md-float-close:focus {
+    color: #151d30;
+    background: #dce1ef;
+    outline: 2px solid var(--md-accent-bright);
+    outline-offset: 2px;
+}
 
-/* The batch download Progress bar */
 .md-progress-container {
     width: 100%;
-    background-color: grey;
-    margin-top: 10px;
+    height: 12px;
+    overflow: hidden;
+    border-radius: 99px;
+    background: #e1e5f0;
+    margin-top: 12px;
+    box-shadow: inset 0 1px 2px rgba(20,30,55,.10);
 }
-
 .md-progress-bar {
     width: 0%;
-    height: 30px;
-    background-color: #4CAF50;
-    text-align: center; /* To center it horizontally (if you want) */
+    height: 100%;
+    min-width: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #5d4bd8, #a18bff);
+    text-align: center;
     white-space: nowrap;
-    line-height: 30px; /* To center it vertically */
     color: white;
+    transition: width .25s ease;
 }
 
-/* all chapter list in select */
 #md-float-chapter-list {
+    box-sizing: border-box;
     width: 100%;
-    margin-top: 10px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid #d7dced;
+    border-radius: 10px;
+    background: #fff;
+    color: #172033;
+    font: 14px system-ui, sans-serif;
 }
-
 #md-error-message {
-    line-height: 1.15em;
+    line-height: 1.5;
     padding-bottom: 1em;
+    overflow-wrap: anywhere;
 }
-
 .md-qiman6-chapter {
     display: inline-block;
-    border: 1px solid #dadada;
-    margin-left: 20px;
-    margin-top: 15px;
+    border: 1px solid #d7dced;
+    border-radius: 9px;
+    margin: 12px 0 0 12px;
+    padding: 7px 10px;
+    background: #f5f6fc;
 }
 
-/* styles for options page */
+/* Options page */
 #md-options {
-    max-width: 6in;
+    max-width: 720px;
+    margin: 24px auto;
+    padding: 22px;
+    color: #e8edfa;
+    background: #111a2e;
+    border: 1px solid #34435f;
+    border-radius: 16px;
+    font: 14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
-
 #md-options:not(.md-chrome) .md-display-chrome,
-#md-options:not(.md-firefox) .md-display-firefox {
-    display: none;
-}
+#md-options:not(.md-firefox) .md-display-firefox { display: none; }
 
-input#md-hostname {
-    width: 50ch;
+#md-options input,
+#md-options select,
+#md-options button {
+    box-sizing: border-box;
+    border-radius: 8px;
+    padding: 8px 10px;
 }
-
-input:invalid {
-    color: red;
-}
+#md-options input#md-hostname { width: min(100%, 50ch); }
+#md-options input:invalid { color: #d44; }
 
 table.md-table {
+    width: 100%;
     border-collapse: collapse;
-    border: 2px solid rgb(140 140 140);
+    border: 1px solid #53617a;
+    border-radius: 10px;
+    overflow: hidden;
 }
-
 table.md-table caption {
+    padding: 12px;
+    font-weight: 700;
+    text-align: left;
+}
+table.md-table th {
     padding: 10px;
-    font-weight: bold;
+    color: #dfe6f6;
+    background: #263653;
+    text-align: left;
 }
-
 table.md-table td {
-    border-top: 1px solid rgb(160 160 160);
-    border-bottom: 1px solid rgb(160 160 160);
-    padding: 4px 6px;
-    height: 16px;
+    border-top: 1px solid #34435f;
+    border-bottom: 1px solid #34435f;
+    padding: 9px 10px;
+    height: 24px;
 }
-
 #md-missing-permissions {
     display: none;
     align-items: center;
     padding-right: 10px;
 }
-
-.md-col-hostname {
-    width: 72ch;
-}
-.md-col-hostname-empty {
-    width: 72ch;
-    opacity: 50%;
-}
-.md-col-remove-button {
-    width: 12px;
-}
-
+.md-col-hostname { width: 72ch; }
+.md-col-hostname-empty { width: 72ch; opacity: .5; }
+.md-col-remove-button { width: 36px; }
 .md-remove-button {
-    font-size: 25px;
-    font-weight: bold;
-    margin-top: -6px;
-    margin-bottom: -3px;
-    margin-right: -3px;
-    margin-left: -3px;
-    padding: 0px;
-    line-height: 15px;
+    font-size: 23px;
+    font-weight: 700;
+    margin: 0;
+    padding: 2px 7px;
+    line-height: 1;
     vertical-align: middle;
+    border: 0;
+    border-radius: 7px;
+    color: #ffb2b2;
+    background: #482b3b;
+    cursor: pointer;
+}
+
+@media (max-width: 600px) {
+    .md-float-modal { padding: 9px; }
+    .md-float-modal-download-content,
+    .md-float-modal-error-content {
+        width: 100%;
+        margin: 3vh auto;
+        padding: 16px;
+        border-radius: 14px;
+    }
+    .md-download-button { padding: 7px 10px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .md-download-button, .md-progress-bar { transition: none; }
 }
