@@ -22,7 +22,7 @@ function mangafireF() {
                 if (!rawHref) return;
                 const href = new URL(rawHref, window.location.href).href;
                 const label = link.querySelector(".chapter__label");
-                const title = (label ? label.textContent : link.textContent).trim().replace(/\\s+/g, " ");
+                const title = (label ? label.textContent : link.textContent).trim().replace(/\s+/g, " ");
                 if (!all.has(href)) all.set(href, { href, title });
             });
         };
@@ -87,7 +87,7 @@ function mangafireF() {
         holder.id = "md-mangafire-all-chapters";
         holder.style.cssText = "position:absolute;left:-100000px;top:0;width:1px;height:1px;overflow:hidden";
         const chapterNumber = (title) => {
-            const match = title.match(/(?:ch(?:apter)?\\.?\\s*)?(\\d+(?:\\.\\d+)?)/i);
+            const match = title.match(/(?:ch(?:apter)?\.?\s*)?(\d+(?:\.\d+)?)/i);
             return match ? Number(match[1]) : Number.NEGATIVE_INFINITY;
         };
         const sortedChapters = Array.from(all.values()).sort((a, b) => chapterNumber(b.title) - chapterNumber(a.title));
