@@ -384,13 +384,27 @@ async function embedImages(pdfButton, zipButton, type, half = false) {
     pdfButton.down = true;
     zipButton.down = true;
     if (type === 1 && pdfButton.pdf) {
-        downloadFile(pdfButton.pdf, pdfButton.title.trim(), "pdf");
-        downloadFinished(pdfButton, zipButton);
+        await startNativeDownload("Saving " + pdfButton.title.trim());
+        try {
+            await downloadFile(pdfButton.pdf, pdfButton.title.trim(), "pdf");
+        } catch (error) {
+            console.error("Cached PDF save failed", error);
+            alert("Download failed: " + (error && error.message ? error.message : error));
+        } finally {
+            downloadFinished(pdfButton, zipButton);
+        }
         return;
     }
     if (type === 2 && zipButton.zip) {
-        downloadFile(zipButton.zip, zipButton.title.trim(), "zip");
-        downloadFinished(pdfButton, zipButton);
+        await startNativeDownload("Saving " + zipButton.title.trim());
+        try {
+            await downloadFile(zipButton.zip, zipButton.title.trim(), "zip");
+        } catch (error) {
+            console.error("Cached ZIP save failed", error);
+            alert("Download failed: " + (error && error.message ? error.message : error));
+        } finally {
+            downloadFinished(pdfButton, zipButton);
+        }
         return;
     }
     pdfButton.disabled = true;
