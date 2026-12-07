@@ -225,6 +225,23 @@ class MainActivity : AppCompatActivity() {
                         val id = req.optString("id")
                         if (id.isBlank()) return
                         when (req.optString("cmd")) {
+                            "enqueueBatch" -> {
+                                try {
+                                    val jobId = java.util.UUID.randomUUID().toString()
+                                    val chapters = req.optJSONArray("chapters") ?: throw IllegalArgumentException("No chapters selected")
+                                    require(chapters.length() in 1..500) { "Select between 1 and 500 chapters" }
+                                    val job = JSONObject().put("mode", req.optInt("mode", 1))
+                                        .put("userAgent", view.settings.userAgentString).put("chapters", chapters)
+                                    val dir = java.io.File(filesDir, "background_jobs").apply { mkdirs() }
+                                    java.io.File(dir, jobId + ".json").writeText(job.toString())
+                                    val work = androidx.work.OneTimeWorkRequestBuilder<MangaDownloadWorker>()
+                                        .setInputData(androidx.work.workDataOf("jobId" to jobId)).addTag("manga-download").build()
+                                    androidx.work.WorkManager.getInstance(this@MainActivity).enqueue(work)
+                                    replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).put("value", jobId).toString())
+                                } catch (error: Exception) {
+                                    replyProxy.postMessage(JSONObject().put("id", id).put("ok", false).put("error", error.message ?: "Unable to queue").toString())
+                                }
+                            }
                             "startDownload" -> {
                                 val title = req.optString("title", "Manga download").take(120)
                                 runOnUiThread { showDownloadProgress(title, 0) }
