@@ -1,10 +1,20 @@
 function mangakissF() {
     let host = window.location.host.toLowerCase().replace(/^www\./, "");
 
+    // Chapter list container. Falls back to the generic Madara layout when a
+    // site renders the list without the usual wrapper div.
+    function chapterWrap() {
+        let wrap = document.querySelector("div.listing-chapters_wrap");
+        if (wrap) return wrap;
+        let list = document.querySelector("ul.version-chap");
+        if (list && list.querySelector("li.wp-manga-chapter")) return list.parentElement;
+        return null;
+    }
+
     let templateFuncs = {};
 
     templateFuncs.isChapterListPage = function() {
-        return document.querySelector("div.listing-chapters_wrap") !== null;
+        return chapterWrap() !== null;
     };
 
     templateFuncs.waitChaptersLoaded = function() {
@@ -15,7 +25,7 @@ function mangakissF() {
             switch (host) {
                 case "mangakiss.org":
                 case "manhuaus.com":
-                    if(document.querySelector("div.listing-chapters_wrap") !== null){
+                    if(chapterWrap() !== null){
                         loops = 0;
                         doLoop();
                     } else {
@@ -23,9 +33,10 @@ function mangakissF() {
                     }
                     break;
                 case "manhuaplus.com":
+                case "toonily.com":
                 case "toongod.org":
                 case "www.toongod.org":
-                    if(document.querySelector("div.listing-chapters_wrap") !== null){
+                    if(chapterWrap() !== null){
                         loops = 0;
                         doLoop();
                     }
@@ -40,7 +51,7 @@ function mangakissF() {
             }
 
             function wait(){
-                if(document.querySelector("div.listing-chapters_wrap") !== null){
+                if(chapterWrap() !== null){
                     loops = 0;
                     doLoop();
                 }else{
@@ -87,13 +98,13 @@ function mangakissF() {
 
             function start(){
                 // check if viewing chapters list page
-                resolve(document.querySelector("div.listing-chapters_wrap") !== null);
+                resolve(chapterWrap() !== null);
             }
         });
     };
 
     templateFuncs.getChapterElems = function(addRowsCallback) {
-        const chapterList = document.querySelector("div.listing-chapters_wrap");
+        const chapterList = chapterWrap();
         if (!chapterList) return [];
 
         // These sites can append chapter rows after the initial page load.
@@ -118,7 +129,7 @@ function mangakissF() {
     };
 
     templateFuncs.insertNote = function(note) {
-        let chapterDiv = document.querySelector("div.listing-chapters_wrap");
+        let chapterDiv = chapterWrap();
         chapterDiv.insertBefore(note,chapterDiv.firstChild);
     };
 
@@ -146,6 +157,10 @@ function mangakissF() {
                 if(imgs.length === 0){
                     imgs = doc.querySelectorAll("img.wp-manga-chapter-img");
                 }
+            }
+
+            if (imgs.length === 0) {
+                imgs = doc.querySelectorAll("img.wp-manga-chapter-img, div.reading-content img");
             }
 
             let chapImgs = [];
