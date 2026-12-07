@@ -23,6 +23,7 @@ class DownloadService : Service() {
     }
 
     private var currentTitle = "Preparing manga download"
+    private var activeDownloads = 0
     private var foregroundStarted = false
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -34,17 +35,25 @@ class DownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
+                activeDownloads++
                 currentTitle = intent.getStringExtra(EXTRA_TITLE)?.take(120) ?: "Downloading manga"
                 ensureForeground(0, true)
                 acquireWakeLock()
             }
             ACTION_PROGRESS -> {
+                if (activeDownloads == 0) activeDownloads = 1
                 acquireWakeLock()
                 intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }?.let { currentTitle = it.take(160) }
                 val progress = intent.getIntExtra(EXTRA_PROGRESS, -1)
                 ensureForeground(progress.coerceIn(0, 100), progress < 0)
             }
             ACTION_FINISH -> {
+                activeDownloads = (activeDownloads - 1).coerceAtLeast(0)
+                if (activeDownloads > 0) {
+                    currentTitle = "$activeDownloads downloads still running"
+                    ensureForeground(0, true)
+                    return START_STICKY
+                }
                 releaseWakeLock()
                 if (foregroundStarted) {
                     val manager = getSystemService(NotificationManager::class.java)
@@ -57,6 +66,7 @@ class DownloadService : Service() {
             null -> {
                 // Android recreated the service after process reclamation. The WebView
                 // session itself cannot be reconstructed safely, so report interruption.
+                activeDownloads = 0
                 currentTitle = "Download interrupted — reopen the app to retry"
                 ensureForeground(0, true)
                 releaseWakeLock()
