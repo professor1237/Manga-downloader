@@ -404,30 +404,6 @@ class MainActivity : AppCompatActivity() {
                 val source = assets.open(path).bufferedReader().use { it.readText() }
                 web.evaluateJavascript(source, null)
             }
-            web.evaluateJavascript(
-                """
-                window.downloadFile = async function(body, filename, extension) {
-                  const sid = String(Date.now()) + Math.random().toString(36).slice(2);
-                  try {
-                    const blob = body instanceof Blob ? body : new Blob([body]);
-                    const CH = 3 * 1024 * 1024;
-                    await MangaNativeBridge.send('saveBegin', {sid: sid, name: filename, extension: extension});
-                    for (let o = 0; o < blob.size; o += CH) {
-                      const buf = new Uint8Array(await blob.slice(o, o + CH).arrayBuffer());
-                      let bin = '';
-                      for (let i = 0; i < buf.length; i += 0x8000)
-                        bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
-                      await MangaNativeBridge.send('saveChunk', {sid: sid, base64: btoa(bin)});
-                    }
-                    await MangaNativeBridge.send('saveEnd', {sid: sid});
-                  } catch (e) {
-                    try { await MangaNativeBridge.send('saveAbort', {sid: sid}); } catch (_) {}
-                    alert('Android save failed: ' + e);
-                  }
-                };
-                """.trimIndent(),
-                null
-            )
         } catch (e: Exception) {
             Toast.makeText(this, "Extractor load failed: " + e.message, Toast.LENGTH_LONG).show()
         }
