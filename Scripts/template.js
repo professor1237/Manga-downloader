@@ -361,16 +361,21 @@ async function templateF(funcs, groupNames=null) {
             pdfButtonBatch.classList.add("md-download-button");
             let zipButtonBatch = document.createElement("button");
             zipButtonBatch.classList.add("md-download-button");
+            let separatePdfButtonBatch = document.createElement("button");
+            separatePdfButtonBatch.classList.add("md-download-button");
             if (groupNames === null) {
                 pdfButtonBatch.textContent = "Download Selected Chapters as ONE PDF";
                 zipButtonBatch.textContent = "Download Selected Chapters as ZIP files";
+                separatePdfButtonBatch.textContent = "Download Selected Chapters as separate PDF files";
             } else {
                 pdfButtonBatch.textContent = "Download Selected from "+groupNames[i]+" as PDF files";
                 zipButtonBatch.textContent = "Download Selected from "+groupNames[i]+" as ZIP files";
+                separatePdfButtonBatch.textContent = "Download Selected from "+groupNames[i]+" as separate PDF files";
             }
 
             buttonHolder.appendChild(pdfButtonBatch);
             buttonHolder.appendChild(zipButtonBatch);
+            buttonHolder.appendChild(separatePdfButtonBatch);
             if (i+1 < numButtonGroups) {
                 let br = document.createElement("br");
                 buttonHolder.appendChild(br);
@@ -387,6 +392,13 @@ async function templateF(funcs, groupNames=null) {
                 await getBatchImages(pdfButtonBatch, zipButtonBatch, floatDivChapterList.selectedOptions, batchProgressBar, i);
                 if (floatDivChapterList.selectedOptions.length > 0) {
                     batchEmbedImages(pdfButtonBatch, zipButtonBatch, 2, floatDivChapterList, batchProgressBar);
+                }
+            });
+
+            separatePdfButtonBatch.addEventListener("click", async function() {
+                await getBatchImages(separatePdfButtonBatch, separatePdfButtonBatch, floatDivChapterList.selectedOptions, batchProgressBar, i);
+                if (floatDivChapterList.selectedOptions.length > 0) {
+                    batchEmbedImages(separatePdfButtonBatch, separatePdfButtonBatch, 3, floatDivChapterList, batchProgressBar);
                 }
             });
         }
