@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="md_bg">#0B1020</color>
+    <color name="md_surface">#111A2E</color>
+    <color name="md_surface_alt">#151F35</color>
+    <color name="md_field">#1B2742</color>
+    <color name="md_outline">#2A3A5C</color>
+    <color name="md_accent">#8B7CFF</color>
+    <color name="md_accent_strong">#6758D8</color>
+    <color name="md_chip_active">#2B2660</color>
+    <color name="md_text">#F4F7FF</color>
+    <color name="md_text_dim">#9AAED0</color>
+    <color name="md_success">#69D6B0</color>
+    <color name="md_warning">#FFD27D</color>
+    <color name="md_error">#FFA078</color>
+</resources>
