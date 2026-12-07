@@ -508,6 +508,7 @@ async function embedImages(pdfButton,zipButton,type,half=false){
 async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,progressBar){
     if (window.MangaNativeBridge && typeof window.MangaNativeBridge.send === "function") {
         const selected = Array.from(chapterList.selectedOptions);
+        if (type === 1 && typeof naturalChapterCompare === "function") selected.sort((a, b) => naturalChapterCompare(a.value, b.value));
         if (!selected.length) return;
         const nativeChapters = selected.map(ch => ({
             title: String(ch.title || ch.value || "Chapter").slice(0, 120),
