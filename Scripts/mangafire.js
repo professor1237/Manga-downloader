@@ -173,19 +173,20 @@ function mangafireF() {
             }
         });
         if (chapterList) observer.observe(chapterList, { childList: true, subtree: true });
-        const currentRows = Array.from(document.querySelectorAll(".chapter a.chapter__num"));
         const collectedRows = Array.from(document.querySelectorAll("#md-mangafire-all-chapters a.chapter__num"));
-        const byHref = new Map();
-        for (const link of [...collectedRows, ...currentRows]) {
-            byHref.set(new URL(link.getAttribute("href"), window.location.href).href, link);
-        }
+        // Once the complete paginated collection exists, use it exclusively.
+        // Mixing it with the live page rows can re-introduce the page that was
+        // open when scanning began and disturb the batch selector's order.
+        const sourceRows = collectedRows.length
+            ? collectedRows
+            : Array.from(document.querySelectorAll(".chapters__list .chapter a.chapter__num, .chapter a.chapter__num"));
         const chapterNumber = (link) => {
             const label = link.querySelector(".chapter__label");
             const title = (label ? label.textContent : link.textContent).trim();
-            const match = title.match(/(?:ch(?:apter)?\.?\s*)?(\d+(?:\.\d+)?)/i);
+            const match = title.match(/(?:ch(?:apter)?\\.?\\s*)?(\\d+(?:\\.\\d+)?)/i);
             return match ? Number(match[1]) : Number.NEGATIVE_INFINITY;
         };
-        return Array.from(byHref.values()).sort((a, b) => chapterNumber(b) - chapterNumber(a));
+        return sourceRows.slice().sort((a, b) => chapterNumber(b) - chapterNumber(a));
     };
 
     templateFuncs.insertNote = function(note) {
