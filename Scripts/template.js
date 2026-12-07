@@ -154,6 +154,12 @@ async function templateF(funcs, groupNames=null) {
 
             getButtonImages(pdfButton, zipButton, group, reportProgress).then(() => {
                 embedImages(pdfButton, zipButton, type, progressReported);
+            }).catch((err) => {
+                console.log("Chapter image preparation failed: " + err);
+                pdfButton.removeAttribute("disabled");
+                zipButton.removeAttribute("disabled");
+                pdfButton.textContent = "Retry PDF";
+                zipButton.textContent = "Retry ZIP";
             });
         }
     }
