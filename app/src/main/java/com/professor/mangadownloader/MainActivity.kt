@@ -259,6 +259,7 @@ class MainActivity : AppCompatActivity() {
                                 // Capture WebView-only values on this thread, then do DB/WorkManager
                                 // work off the message path so a slow insert cannot ANR the UI.
                                 val userAgent = view.settings.userAgentString
+                                val pageHost = tab.host ?: return
                                 bridgeExecutor.execute {
                                     var createdJobId: String? = null
                                     val result = try {
@@ -271,7 +272,16 @@ class MainActivity : AppCompatActivity() {
                                         require(mode in 1..3) { "Unsupported batch mode" }
                                         var totalImages = 0
                                         for (index in 0 until chapters.length()) {
-                                            val urls = chapters.getJSONObject(index).optJSONArray("urls")
+                                            val chapter = chapters.getJSONObject(index)
+                                            val chapterReferrer = URL(chapter.optString("referrer"))
+                                            val normalizedPageHost = pageHost.lowercase().removePrefix("www.")
+                                            val normalizedReferrerHost = chapterReferrer.host.lowercase().removePrefix("www.")
+                                            require(
+                                                chapterReferrer.protocol == "https" &&
+                                                    chapterReferrer.userInfo == null &&
+                                                    normalizedReferrerHost == normalizedPageHost
+                                            ) { "Chapter source does not match the current manga site" }
+                                            val urls = chapter.optJSONArray("urls")
                                                 ?: throw IllegalArgumentException("Missing chapter images")
                                             require(urls.length() in 1..10000) { "Invalid chapter image count" }
                                             totalImages += urls.length()
