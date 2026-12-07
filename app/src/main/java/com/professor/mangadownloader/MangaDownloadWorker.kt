@@ -22,7 +22,13 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -225,65 +231,95 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         val referrer = chapter.getString("referrer")
         https(referrer)
         val folder = File(root, chapterIndex.toString()).apply { mkdirs() }
-        var done = startingDone
 
-        for (pageIndex in 0 until urls.length()) {
-            active()
-            val image = File(folder, "$pageIndex.img")
-            if (!image.isFile || image.length() == 0L) {
-                val part = File(folder, "$pageIndex.part")
-                try {
-                    val imageUrl = urls.getString(pageIndex)
-                    waitForRateLimit(imageUrl, rateLimit)
+        // Download a small number of pages concurrently. This overlaps network
+        // latency without creating an unbounded number of sockets or image buffers.
+        val parallelism = Semaphore(3)
+        val progressLock = Mutex()
+        var done = startingDone
+        var lastPersisted = startingDone
+        var lastNotificationAt = 0L
+
+        (0 until urls.length()).map { pageIndex ->
+            async(Dispatchers.IO) {
+                parallelism.withPermit {
                     active()
-                    fetch(imageUrl, referrer, userAgent, part)
-                    if (imageExtension(part) == ".img") {
-                        throw IllegalStateException("Server did not return a recognized image page")
+                    val image = File(folder, "$pageIndex.img")
+                    if (!image.isFile || image.length() == 0L) {
+                        val part = File(folder, "$pageIndex.part")
+                        try {
+                            val imageUrl = urls.getString(pageIndex)
+                            waitForRateLimit(imageUrl, rateLimit)
+                            active()
+                            fetch(imageUrl, referrer, userAgent, part)
+                            if (imageExtension(part) == ".img") {
+                                throw IllegalStateException("Server did not return a recognized image page")
+                            }
+                            if (imageUrl.contains("cspiclink")) {
+                                val maps = chapter.optJSONObject("xformMaps")
+                                    ?: throw IllegalStateException("Mangago image transformation data is missing")
+                                transformMangagoImage(part, imageUrl, maps)
+                            }
+                            if (!part.renameTo(image)) throw IOException("Unable to checkpoint downloaded page")
+                        } finally {
+                            part.delete()
+                        }
+
+                        progressLock.withLock {
+                            done++
+                            // Persist in small batches to avoid a database write for
+                            // every single page. The files themselves are durable checkpoints.
+                            if (done - lastPersisted >= 4) {
+                                MangaDatabase.get(applicationContext).jobs()
+                                    .checkpoint(id, chapterIndex, pageIndex + 1, done)
+                                lastPersisted = done
+                            }
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastNotificationAt >= 500L) {
+                                setForeground(
+                                    notification(
+                                        "Downloading ${chapter.optString("title", "chapter")} (${done}/$total pages)",
+                                        done,
+                                        total
+                                    )
+                                )
+                                lastNotificationAt = now
+                            }
+                        }
                     }
-                    if (imageUrl.contains("cspiclink")) {
-                        val maps = chapter.optJSONObject("xformMaps")
-                            ?: throw IllegalStateException("Mangago image transformation data is missing")
-                        transformMangagoImage(part, imageUrl, maps)
-                    }
-                    if (!part.renameTo(image)) throw IOException("Unable to checkpoint downloaded page")
-                } finally {
-                    part.delete()
                 }
             }
+        }.awaitAll()
 
-            // Do not count pages already represented by the persisted checkpoint.
-            // A file present just before a process death but not yet checkpointed
-            // is reconciled here and added exactly once.
-            val wasCheckpointed = chapterIndex < initialRecord.chapterIndex ||
-                (chapterIndex == initialRecord.chapterIndex && pageIndex < initialRecord.imageIndex)
-            if (!wasCheckpointed) {
-                done++
-                MangaDatabase.get(applicationContext).jobs()
-                    .checkpoint(id, chapterIndex, pageIndex + 1, done)
-            }
-            setForeground(
-                notification(
-                    "Downloading ${chapter.optString("title", "chapter")} (${pageIndex + 1}/${urls.length()})",
-                    done,
-                    total
-                )
+        // Always persist the final page count and latest progress after the
+        // parallel group finishes, including when fewer than four pages were new.
+        MangaDatabase.get(applicationContext).jobs()
+            .checkpoint(id, chapterIndex, urls.length(), done)
+        setForeground(
+            notification(
+                "Downloaded ${chapter.optString("title", "chapter")} (${urls.length()}/${urls.length()} pages)",
+                done,
+                total
             )
-        }
+        )
         return done
     }
 
     private val nextRequestAt = mutableMapOf<String, Long>()
+    private val rateLimitLock = Mutex()
 
     private suspend fun waitForRateLimit(rawUrl: String, rateLimit: JSONObject?) {
         val host = URL(rawUrl).host.lowercase()
         val minDelay = (rateLimit?.optLong("min", 100L) ?: 100L).coerceIn(0L, 5000L)
         val randomDelay = (rateLimit?.optLong("rand", 50L) ?: 50L).coerceIn(0L, 5000L)
-        val now = SystemClock.elapsedRealtime()
-        val next = nextRequestAt[host] ?: now
-        val wait = (next - now).coerceAtLeast(0L)
-        if (wait > 0) delay(wait)
-        val jitter = if (randomDelay > 0) Random.nextLong(randomDelay + 1L) else 0L
-        nextRequestAt[host] = SystemClock.elapsedRealtime() + minDelay + jitter
+        rateLimitLock.withLock {
+            val now = SystemClock.elapsedRealtime()
+            val next = nextRequestAt[host] ?: now
+            val wait = (next - now).coerceAtLeast(0L)
+            if (wait > 0) delay(wait)
+            val jitter = if (randomDelay > 0) Random.nextLong(randomDelay + 1L) else 0L
+            nextRequestAt[host] = SystemClock.elapsedRealtime() + minDelay + jitter
+        }
     }
 
     private fun active() {
