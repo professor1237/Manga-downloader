@@ -87,7 +87,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             // A normal transient error message is not a serialized chapter-failure list.
         }
         try {
-            dao.setState(id, "running", record.error)
+            if (dao.markRunning(id) == 0) return@withContext Result.failure()
             setForeground(notification("Preparing download", record.completedImages, total))
             // Reconcile durable page files after a process stop. A page may have
             // finished writing just before the last batched Room progress update.
