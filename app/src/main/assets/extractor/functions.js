@@ -266,8 +266,8 @@ const imagePrefetchCache = new Map();
 // Four concurrent requests keep the network busy. A rolling eight-page window
 // bounds retained image bytes without serializing downloads or prefetching a
 // whole chapter into WebView memory.
-const PREFETCH_PARALLEL = 4;
-const PREFETCH_WINDOW = 8;
+const PREFETCH_PARALLEL = 2;
+const PREFETCH_WINDOW = 4;
 let activePrefetchWindow = null;
 // progress bar follows images as they FINISH downloading (any order);
 async function startNativeDownload(title) {
