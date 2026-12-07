@@ -13,7 +13,7 @@ function mangabuddyF() {
         floatChapterList.style["border-width"] = "1px";
 
         let chapterList = document.querySelector("div.md\\:grid-cols-2");
-        let rows = chapterList.querySelectorAll('a[data-chapter-row="true"]');
+        let rows = chapterList.querySelectorAll('a[data-chapter-row="true"]:not([data-md-download-copy])');
         const observer = new MutationObserver((records) => {
             let newRows = [];
             let clearList = false;
