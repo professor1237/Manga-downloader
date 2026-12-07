@@ -527,7 +527,8 @@ async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,p
         let fun;
         // get referrer link to bypass anti hot-linking
         let referrerLink = chapter.ref;
-        if(type === 1){
+        if(type === 3){
+            // Create and download one PDF for this chapter.
             fun = wrapFunction(createPdf, this, [pdfButtonBatch,zipButtonBatch,chapterList,chapter,referrerLink,progressBar,funQueue]);
         }
         else if(type === 2){
