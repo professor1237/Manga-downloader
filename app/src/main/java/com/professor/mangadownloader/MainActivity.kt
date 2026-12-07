@@ -89,6 +89,14 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.newTabButton).setOnClickListener { addTab("") }
         addressBar.setOnEditorActionListener { _, _, _ -> loadAddress(); true }
+        (addressBar as? AutoCompleteTextView)?.apply {
+            setAdapter(ArrayAdapter(this@MainActivity, R.layout.item_site, supportedDomains.sorted()))
+            threshold = 0
+            setOnItemClickListener { _, _, _, _ -> loadAddress() }
+            val showAll = { if (text.isNullOrBlank()) showDropDown() }
+            setOnClickListener { showAll() }
+            setOnFocusChangeListener { _, focused -> if (focused) showAll() }
+        }
 
         if (savedInstanceState == null) {
             val tabPreferences = getSharedPreferences("browser_tabs", MODE_PRIVATE)
