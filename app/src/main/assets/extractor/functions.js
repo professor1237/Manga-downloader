@@ -149,8 +149,19 @@ async function handleFetchError(err, hostname) {
         closeButton.addEventListener("click", handleClose);
     });
 }
+// Android blocks cleartext traffic. Resolve relative URLs and upgrade HTTP
+// references before they cross the native bridge.
+function normalizeAndroidHttpsUrl(raw, base) {
+    const parsed = new URL(String(raw), base || window.location.href);
+    if (parsed.protocol === "http:") parsed.protocol = "https:";
+    if (parsed.protocol !== "https:") throw new Error("Only HTTPS requests are supported");
+    return parsed.href;
+}
+
 // Run a fetch() through the background task if cross-origin
 async function fetchTextNoRateLimit(url, ref) {
+    url = normalizeAndroidHttpsUrl(url, window.location.href);
+    ref = normalizeAndroidHttpsUrl(ref || window.location.href, window.location.href);
     const urlOrigin = new URL(url).origin;
     const refOrigin = new URL(ref).origin;
     if (urlOrigin == window.location.origin && refOrigin == window.location.origin) {
@@ -180,6 +191,8 @@ function base64ToBytes(b64) {
     return out;
 }
 async function fetchImageNoRateLimit(url, ref) {
+    url = normalizeAndroidHttpsUrl(url, window.location.href);
+    ref = normalizeAndroidHttpsUrl(ref || window.location.href, window.location.href);
     const urlOrigin = new URL(url).origin;
     const refOrigin = new URL(ref).origin;
     if (urlOrigin == window.location.origin && refOrigin == window.location.origin) {
