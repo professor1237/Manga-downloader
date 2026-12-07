@@ -20,8 +20,9 @@ function readblackcloverF() {
     };
 
     templateFuncs.insertNote = function(note) {
-        let chapterDiv = document.querySelector("div.bg-bg-secondary > div.grid > div.col-span-4").parentElement.parentElement;
-        chapterDiv.parentElement.insertBefore(note,chapterDiv);
+        const chapterGrid = document.querySelector("div.bg-bg-secondary > div.grid");
+        if (!chapterGrid) throw new Error("Chapter grid not found");
+        chapterGrid.parentElement.insertBefore(note, chapterGrid);
     };
 
     templateFuncs.processChapterElem = function(elem, pdfButton, zipButton) {
