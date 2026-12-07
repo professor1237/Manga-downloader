@@ -20,7 +20,7 @@ function mangafireF() {
             document.querySelectorAll(".chapter a.chapter__num").forEach((link) => {
                 const href = new URL(link.getAttribute("href"), window.location.href).href;
                 const label = link.querySelector(".chapter__label");
-                const title = (label ? label.textContent : link.textContent).trim().replace(/\\s+/g, " ");
+                const title = (label ? label.textContent : link.textContent).trim().replace(/\s+/g, " ");
                 if (href && !all.has(href)) all.set(href, { href, title });
             });
         };
