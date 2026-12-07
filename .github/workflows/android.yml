@@ -72,7 +72,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: manga-downloader-debug-apk
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -88,7 +88,7 @@ jobs:
           git push origin --delete developer || true
           git tag -f developer "$TARGET_SHA"
           git push origin refs/tags/developer --force
-          gh release create developer app/build/outputs/apk/release/app-release-unsigned.apk \
+          gh release create developer app/build/outputs/apk/debug/app-debug.apk \
             --title "Installable Android debug build" \
             --notes "Automatically replaced by the latest successful android-app build. This debug APK is signed automatically by Android Gradle Plugin and can be installed for testing. Commit: $TARGET_SHA" \
             --prerelease
