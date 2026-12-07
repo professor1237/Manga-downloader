@@ -156,6 +156,9 @@ async function templateF(funcs, groupNames=null) {
                 embedImages(pdfButton, zipButton, type, progressReported);
             }).catch((err) => {
                 console.log("Chapter image preparation failed: " + err);
+                delete pdfButton.imgs;
+                delete zipButton.imgs;
+                zipButton.style.display = "";
                 pdfButton.removeAttribute("disabled");
                 zipButton.removeAttribute("disabled");
                 pdfButton.textContent = "Retry PDF";
