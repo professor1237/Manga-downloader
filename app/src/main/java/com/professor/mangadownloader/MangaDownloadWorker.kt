@@ -56,8 +56,9 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             return@withContext Result.failure()
         }
 
+        val failedChapters = mutableListOf<String>()
         try {
-            dao.setState(id, "running", null)
+            dao.setState(id, "running", record.error)
             setForeground(notification("Preparing download", record.completedImages, total))
             var done = record.completedImages
 
@@ -81,38 +82,61 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                 for (chapterIndex in firstChapter until chapters.length()) {
                     active()
                     val chapter = chapters.getJSONObject(chapterIndex)
-                    done = downloadChapter(
-                        id, chapters, chapterIndex, root, job.optString("userAgent"),
-                        record, done, total
-                    )
-
-                    active()
                     val title = safe(chapter.optString("title", "Chapter ${chapterIndex + 1}"))
                     val chapterFolder = File(root, chapterIndex.toString())
                     val output = File(root, "$chapterIndex.tmp")
-                    if (mode == 2) {
-                        makeZip(chapter, chapterFolder, output)
-                        publish(output, "$title.zip", "application/zip")
-                    } else {
-                        makePdf(null, root, output, chapterIndex)
-                        publish(output, "$title.pdf", "application/pdf")
+                    try {
+                        done = downloadChapter(
+                            id, chapters, chapterIndex, root, job.optString("userAgent"),
+                            record, done, total
+                        )
+
+                        active()
+                        if (mode == 2) {
+                            makeZip(chapter, chapterFolder, output)
+                            publish(output, "$title.zip", "application/zip")
+                        } else {
+                            makePdf(null, root, output, chapterIndex)
+                            publish(output, "$title.pdf", "application/pdf")
+                        }
+
+                        setForeground(notification("Saved $title (${chapterIndex + 1}/${chapters.length()} chapters)", done, total))
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: IOException) {
+                        throw error
+                    } catch (error: Exception) {
+                        // A bad/blocked page should fail only its own separate file.
+                        // Continue with later chapters instead of abandoning the batch.
+                        failedChapters.add("$title: ${error.message ?: "chapter failed"}")
+                        setForeground(notification("Skipped $title — chapter error", done, total))
+                    } finally {
+                        output.delete()
                     }
 
-                    // Persist the completed-chapter boundary before removing its cache.
+                    // Persist success or skip before removing this chapter's cached pages.
                     dao.checkpoint(id, chapterIndex + 1, 0, done)
                     chapterFolder.deleteRecursively()
-                    setForeground(notification("Saved $title (${chapterIndex + 1}/${chapters.length()} chapters)", done, total))
                 }
             }
 
-            dao.setState(id, "completed", null)
+            val failureSummary = if (failedChapters.isEmpty()) null else
+                org.json.JSONArray(failedChapters).toString()
+            dao.setState(
+                id,
+                if (failedChapters.isEmpty()) "completed" else "completed_with_errors",
+                failureSummary
+            )
             root.deleteRecursively()
             manager().notify(
                 NOTIFY + 1,
                 NotificationCompat.Builder(applicationContext, CHANNEL)
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
                     .setContentTitle("Manga Downloader+")
-                    .setContentText("Download completed")
+                    .setContentText(
+                        if (failedChapters.isEmpty()) "Download completed"
+                        else "Finished with ${failedChapters.size} chapter(s) skipped"
+                    )
                     .setAutoCancel(true)
                     .build()
             )
@@ -122,7 +146,11 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             throw error
         } catch (error: IOException) {
             if (runAttemptCount < 5) {
-                dao.setState(id, "retrying", error.message)
+                dao.setState(
+                    id,
+                    "retrying",
+                    if (failedChapters.isEmpty()) error.message else org.json.JSONArray(failedChapters).toString()
+                )
                 Result.retry()
             } else {
                 dao.setState(id, "failed", error.message)
