@@ -61,6 +61,28 @@ function mangafireF() {
             button.click();
         });
 
+        // Always begin at the first chapter page, regardless of where the
+        // reader left the series page. On later pages MangaFire may show only
+        // a small window of page numbers, so walk Previous until page 1 appears.
+        const goToFirstPage = async () => {
+            let guard = 0;
+            while (activePage() !== "1" && guard++ < 200) {
+                const first = Array.from(document.querySelectorAll("nav.pagination button.pagination__page"))
+                    .find(button => button.textContent.trim() === "1");
+                if (first) {
+                    await clickAndWaitForPage(first);
+                    continue;
+                }
+                const previous = document.querySelector("nav.pagination button[aria-label='Previous page']");
+                if (!previous || previous.disabled || previous.getAttribute("aria-disabled") === "true") break;
+                if (!await clickAndWaitForPage(previous)) break;
+            }
+            return activePage() === "1";
+        };
+
+        if (!await goToFirstPage()) {
+            console.warn("MangaFire: could not return pagination to page 1 before collecting chapters");
+        }
         collectCurrentPage();
         let pageGuard = 0;
         while (pageGuard++ < 200) {
@@ -72,11 +94,7 @@ function mangafireF() {
         }
 
         // Return the site's chapter list to page 1 after collecting every page.
-        const firstPage = Array.from(document.querySelectorAll("nav.pagination button.pagination__page"))
-            .find(button => button.textContent.trim() === "1");
-        if (firstPage && activePage() !== "1") {
-            await clickAndWaitForPage(firstPage);
-        }
+        await goToFirstPage();
 
         // Keep every distinct chapter URL (including language/official editions).
         // The site's language dropdown remains untouched; the user's selected
