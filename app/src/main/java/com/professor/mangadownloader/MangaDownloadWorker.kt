@@ -320,14 +320,18 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         val host = URL(rawUrl).host.lowercase()
         val minDelay = (rateLimit?.optLong("min", 100L) ?: 100L).coerceIn(0L, 5000L)
         val randomDelay = (rateLimit?.optLong("rand", 50L) ?: 50L).coerceIn(0L, 5000L)
-        rateLimitLock.withLock {
+        // Reserve this host's next request slot while holding the mutex,
+        // but never suspend inside the lock. Holding it during delay serialized
+        // every page request (even requests to different hosts), defeating the
+        // bounded parallel downloader.
+        val wait = rateLimitLock.withLock {
             val now = SystemClock.elapsedRealtime()
-            val next = nextRequestAt[host] ?: now
-            val wait = (next - now).coerceAtLeast(0L)
-            if (wait > 0) delay(wait)
+            val scheduled = maxOf(nextRequestAt[host] ?: now, now)
             val jitter = if (randomDelay > 0) Random.nextLong(randomDelay + 1L) else 0L
-            nextRequestAt[host] = SystemClock.elapsedRealtime() + minDelay + jitter
+            nextRequestAt[host] = scheduled + minDelay + jitter
+            (scheduled - now).coerceAtLeast(0L)
         }
+        if (wait > 0) delay(wait)
     }
 
     private fun active() {
