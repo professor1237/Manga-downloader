@@ -19,14 +19,16 @@ function mangabuddyF() {
             let clearList = false;
             for (const record of records) {
                 record.addedNodes.forEach((elem) => {
-                    if (elem.nodeType === 1 && elem.matches('a[data-chapter-row="true"]')) {
+                    if (elem.nodeType === 1 && elem.matches('a[data-chapter-row="true"]') &&
+                        !elem.hasAttribute("data-md-download-copy")) {
                         newRows.push(elem);
                         observer.observe(elem, { attributes: true, attributeFilter: ["href"] });
                     }
                 });
 
                 record.removedNodes.forEach((elem) => {
-                    if (elem.nodeType === 1 && elem.matches('a[data-chapter-row="true"]')) {
+                    if (elem.nodeType === 1 && elem.matches('a[data-chapter-row="true"]') &&
+                        !elem.hasAttribute("data-md-download-copy")) {
                         clearList = true;
                         if ("copyDiv" in elem) {
                             elem.copyDiv.remove();
@@ -35,7 +37,8 @@ function mangabuddyF() {
                     }
                 });
 
-                if (record.type === "attributes" && record.attributeName === "href") {
+                if (record.type === "attributes" && record.attributeName === "href" &&
+                    !record.target.hasAttribute("data-md-download-copy")) {
                     record.target.style.removeProperty("display");
                     newRows.push(record.target);
                     clearList = true;
@@ -47,7 +50,10 @@ function mangabuddyF() {
             }
 
             if (newRows.length > 0 || clearList) {
-                addRowsCallback(newRows, clearList);
+                const currentRows = clearList
+                    ? chapterList.querySelectorAll('a[data-chapter-row="true"]:not([data-md-download-copy])')
+                    : newRows;
+                addRowsCallback(currentRows, clearList);
             }
         });
         observer.observe(chapterList, { childList: true });
@@ -73,7 +79,9 @@ function mangabuddyF() {
 
         let div = document.createElement("div");
         elem.after(div);
-        div.append(elem.cloneNode(true), pdfButton, zipButton);
+        let copy = elem.cloneNode(true);
+        copy.setAttribute("data-md-download-copy", "true");
+        div.append(copy, pdfButton, zipButton);
 
         // moving the anchor element causes problems when navigating away,
         // so make a copy and hide the original
