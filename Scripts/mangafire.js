@@ -70,7 +70,14 @@ function mangafireF() {
         holder = document.createElement("div");
         holder.id = "md-mangafire-all-chapters";
         holder.style.cssText = "position:absolute;left:-100000px;top:0;width:1px;height:1px;overflow:hidden";
-        for (const item of all.values()) {
+        const sortedChapters = Array.from(all.values()).sort((a, b) => {
+            const chapterNumber = (title) => {
+                const match = title.match(/(?:ch(?:apter)?\\.?\\s*)?(\\d+(?:\\.\\d+)?)/i);
+                return match ? Number(match[1]) : Number.NEGATIVE_INFINITY;
+            };
+            return chapterNumber(b.title) - chapterNumber(a.title);
+        });
+        for (const item of sortedChapters) {
             const row = document.createElement("div");
             row.className = "chapter";
             const link = document.createElement("a");
@@ -140,7 +147,13 @@ function mangafireF() {
         for (const link of [...collectedRows, ...currentRows]) {
             byHref.set(new URL(link.getAttribute("href"), window.location.href).href, link);
         }
-        return Array.from(byHref.values());
+        const chapterNumber = (link) => {
+            const label = link.querySelector(".chapter__label");
+            const title = (label ? label.textContent : link.textContent).trim();
+            const match = title.match(/(?:ch(?:apter)?\\.?\\s*)?(\\d+(?:\\.\\d+)?)/i);
+            return match ? Number(match[1]) : Number.NEGATIVE_INFINITY;
+        };
+        return Array.from(byHref.values()).sort((a, b) => chapterNumber(b) - chapterNumber(a));
     };
 
     templateFuncs.insertNote = function(note) {
