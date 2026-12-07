@@ -112,6 +112,36 @@ class MainActivity : AppCompatActivity() {
             switchTab(tabs[selected])
         }
         persistTabs()
+        recoverQueuedDownloads()
+    }
+
+    private fun recoverQueuedDownloads() {
+        bridgeExecutor.execute {
+            try {
+                val jobs = kotlinx.coroutines.runBlocking {
+                    MangaDatabase.get(this@MainActivity).jobs().getQueued()
+                }
+                val manager = androidx.work.WorkManager.getInstance(this@MainActivity)
+                for (job in jobs) {
+                    val work = androidx.work.OneTimeWorkRequestBuilder<MangaDownloadWorker>()
+                        .setInputData(androidx.work.workDataOf("jobId" to job.id))
+                        .setBackoffCriteria(
+                            androidx.work.BackoffPolicy.EXPONENTIAL,
+                            30,
+                            java.util.concurrent.TimeUnit.SECONDS
+                        )
+                        .addTag("manga-download")
+                        .build()
+                    manager.enqueueUniqueWork(
+                        "manga-download-${job.id}",
+                        androidx.work.ExistingWorkPolicy.KEEP,
+                        work
+                    ).result.get()
+                }
+            } catch (error: Exception) {
+                android.util.Log.e("MangaDownloader", "Could not recover queued downloads", error)
+            }
+        }
     }
 
     private fun addTab(initialUrl: String) {
@@ -198,9 +228,9 @@ class MainActivity : AppCompatActivity() {
         web.settings.allowUniversalAccessFromFileURLs = false
         web.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         web.settings.safeBrowsingEnabled = true
-        // Do not waive renderer priority while the WebView is off-screen:
-        // downloads must keep running after the user locks the phone.
-        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        // Native WorkManager downloads do not depend on the WebView renderer.
+        // Allow inactive tabs to be deprioritized so multiple tabs use less memory.
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             val sub = assets.open("extractor/Scripts/mangafire_subframe.js")
