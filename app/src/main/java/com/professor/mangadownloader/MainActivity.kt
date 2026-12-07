@@ -479,6 +479,7 @@ class MainActivity : AppCompatActivity() {
                     view.destroy()
                 } catch (_: Exception) { }
                 val replacement = WebView(this@MainActivity)
+                replacement.visibility = if (activeTab === tab) View.VISIBLE else View.GONE
                 tab.webView = replacement
                 tab.host = null
                 tab.injectedUrl = null
