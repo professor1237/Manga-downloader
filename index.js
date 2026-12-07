@@ -1,4 +1,4 @@
-var host = window.location.host;
+var host = window.location.host.toLowerCase().replace(/^www\./, '');
 
 if(document.querySelector("span#azerty") === null){
     // to make code run only once 
