@@ -23,7 +23,7 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var summary: TextView
     private var loading = false
     private val refresh = object : Runnable {
-        override fun run() { loadJobs(); handler.postDelayed(this, 1400) }
+        override fun run() { loadJobs(); handler.postDelayed(this, 800) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,6 +104,7 @@ class DownloadsActivity : AppCompatActivity() {
 
     private fun render(jobs: List<DownloadJobEntity>) {
         list.removeAllViews()
+        jobs.filter { it.state == "running" }.forEach { updateRate(it) }
         val active = jobs.count { it.state in listOf("queued", "running", "retrying") }
         val paused = jobs.count { it.state == "paused" }
         summary.text = "$active active  •  $paused paused  •  ${jobs.size} total jobs"
@@ -136,7 +137,7 @@ class DownloadsActivity : AppCompatActivity() {
         val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         heading.addView(text(title, 16f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
         val statusText = when (job.state) {
-            "running" -> "DOWNLOADING"; "queued" -> "QUEUED"; "retrying" -> "RETRYING"
+            "running" -> if (job.totalImages > 0 && job.completedImages >= job.totalImages) "FINALIZING" else "DOWNLOADING"; "queued" -> "QUEUED"; "retrying" -> "RETRYING"
             "paused" -> "PAUSED"; "completed" -> "COMPLETED"
             "completed_with_errors" -> "FINISHED WITH ERRORS"; "cancelled" -> "CANCELLED"; else -> "FAILED"
         }
@@ -158,7 +159,13 @@ class DownloadsActivity : AppCompatActivity() {
         card.addView(text("$chapterCount chapters  •  $mode", 12f, 0xFF9AAED0.toInt(), false).apply {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) }
         })
-        card.addView(text("$done / $total pages  •  $percent%", 12f, 0xFFDCE5FA.toInt(), true).apply {
+        val speedText = if (job.state == "running") {
+            rate[job.id]?.takeIf { it > 0.05 }?.let { r ->
+                val left = ((total - done) / r).toInt().coerceAtLeast(0)
+                "  •  " + "%.1f".format(r) + " pages/s  •  " + formatEta(left) + " left"
+            } ?: ""
+        } else ""
+        card.addView(text("$done / $total pages  •  $percent%$speedText", 12f, 0xFFDCE5FA.toInt(), true).apply {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(13) }
         })
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -185,6 +192,27 @@ class DownloadsActivity : AppCompatActivity() {
         if (actions.childCount > 0) card.addView(actions, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(14) })
         return card
     }
+
+    private val lastSample = HashMap<String, Pair<Int, Long>>()
+    private val rate = HashMap<String, Double>()
+    private fun updateRate(job: DownloadJobEntity) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val prev = lastSample[job.id]
+        if (prev == null || job.completedImages < prev.first) {
+            lastSample[job.id] = job.completedImages to now
+            return
+        }
+        val dt = now - prev.second
+        if (job.completedImages > prev.first && dt >= 700L) {
+            val instant = (job.completedImages - prev.first) * 1000.0 / dt
+            rate[job.id] = rate[job.id]?.let { it * 0.7 + instant * 0.3 } ?: instant
+            lastSample[job.id] = job.completedImages to now
+        } else if (job.completedImages == prev.first && dt > 6000L) {
+            rate[job.id] = 0.0
+        }
+    }
+    private fun formatEta(seconds: Int): String =
+        if (seconds < 60) "${seconds}s" else "${seconds / 60}m ${seconds % 60}s"
 
     private fun pause(id: String) = mutate {
         MangaDatabase.get(this@DownloadsActivity).jobs().setStateKeepError(id, "paused")
