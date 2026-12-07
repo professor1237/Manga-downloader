@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -82,7 +83,12 @@ class DownloadService : Service() {
     private fun ensureForeground(progress: Int, indeterminate: Boolean) {
         val notification = notification(currentTitle, progress, indeterminate)
         if (!foregroundStarted) {
-            startForeground(NOTIFICATION_ID, notification)
+            // targetSdk 35: the 2-arg startForeground throws MissingForegroundServiceTypeException.
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
             foregroundStarted = true
         } else {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
