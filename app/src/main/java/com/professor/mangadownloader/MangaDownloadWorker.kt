@@ -44,8 +44,12 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         private const val MAX_DECODE_PIXELS = 10_000_000L
     }
 
+    private var activeNotificationId = NOTIFY
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val id = inputData.getString("jobId") ?: return@withContext Result.failure()
+        // Each WorkManager job needs its own foreground/completion notification IDs.
+        activeNotificationId = 1000 + (id.hashCode() and 0x3FFFFFFF)
         val dao = MangaDatabase.get(applicationContext).jobs()
         val record = dao.get(id) ?: return@withContext Result.failure()
         val job = JSONObject(record.payload)
@@ -149,7 +153,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             )
             root.deleteRecursively()
             manager().notify(
-                NOTIFY + 1,
+                activeNotificationId + 1,
                 NotificationCompat.Builder(applicationContext, CHANNEL)
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
                     .setContentTitle("Manga Downloader+")
@@ -558,7 +562,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             .setOnlyAlertOnce(true)
             .build()
         return ForegroundInfo(
-            NOTIFY,
+            activeNotificationId,
             notification,
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         )
@@ -566,7 +570,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
 
     private fun failure(error: Exception) {
         manager().notify(
-            NOTIFY + 1,
+            activeNotificationId + 1,
             NotificationCompat.Builder(applicationContext, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle("Manga download failed")
