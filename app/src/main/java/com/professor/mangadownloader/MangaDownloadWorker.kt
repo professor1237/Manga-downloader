@@ -103,6 +103,8 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                     val title = safe(chapter.optString("title", "Chapter ${chapterIndex + 1}"))
                     val chapterFolder = File(root, chapterIndex.toString())
                     val output = File(root, "$chapterIndex.tmp")
+                    var chapterSucceeded = false
+                    val failurePrefix = "Chapter ${chapterIndex + 1} ($title):"
                     try {
                         done = downloadChapter(
                             id, chapters, chapterIndex, root, job.optString("userAgent"),
@@ -117,6 +119,7 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                             makePdf(null, root, output, chapterIndex)
                             publish(output, "$title.pdf", "application/pdf")
                         }
+                        chapterSucceeded = true
 
                         setForeground(notification("Saved $title (${chapterIndex + 1}/${chapters.length()} chapters)", done, total))
                     } catch (error: CancellationException) {
@@ -126,7 +129,8 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                     } catch (error: Exception) {
                         // A bad/blocked page should fail only its own separate file.
                         // Continue with later chapters instead of abandoning the batch.
-                        failedChapters.add("$title: ${error.message ?: "chapter failed"}")
+                        failedChapters.removeAll { it.startsWith(failurePrefix) }
+                        failedChapters.add("$failurePrefix ${error.message ?: "chapter failed"}")
                         dao.setState(id, "running", org.json.JSONArray(failedChapters).toString())
                         // Persist skipped chapter details before continuing; a process
                         // restart must not report an incomplete batch as successful.
@@ -138,6 +142,16 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                         output.delete()
                     }
 
+                    // If a retry succeeds after a previous attempt skipped this chapter,
+                    // remove that stale failure entry before recording the checkpoint.
+                    if (chapterSucceeded) {
+                        failedChapters.removeAll { it.startsWith(failurePrefix) }
+                        dao.setState(
+                            id,
+                            "running",
+                            if (failedChapters.isEmpty()) null else org.json.JSONArray(failedChapters).toString()
+                        )
+                    }
                     // Persist success or skip before removing this chapter's cached pages.
                     dao.checkpoint(id, chapterIndex + 1, 0, done)
                     chapterFolder.deleteRecursively()
