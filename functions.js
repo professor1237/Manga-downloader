@@ -1007,23 +1007,27 @@ function batchDownloadFinished(pdfButtonBatch,zipButtonBatch,chapterList,progres
 
 // run async operations in parallel
 function runAsyncTaskQueue(func, argQueue, maxParallel) {
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
         let queuedCount = 0;
 
-        function queueNext() {
+        function runNext() {
             if (argQueue.length > 0) {
-                func(argQueue.shift()).finally(queueNext);
+                Promise.resolve()
+                    .then(() => func(argQueue.shift()))
+                    .catch(error => console.log("Queued task failed: " + error))
+                    .finally(runNext);
             } else {
                 queuedCount--;
-                if (queuedCount == 0) {
-                    resolve();
-                }
+                if (queuedCount === 0) resolve();
             }
         }
 
         while (argQueue.length > 0 && queuedCount < maxParallel) {
             queuedCount++;
-            func(argQueue.shift()).finally(queueNext);
+            Promise.resolve()
+                .then(() => func(argQueue.shift()))
+                .catch(error => console.log("Queued task failed: " + error))
+                .finally(runNext);
         }
     });
 }
