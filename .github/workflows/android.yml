@@ -35,6 +35,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # Keep the debug signing key stable across CI runs so users can
+      # install a newer Developer APK over the previous one without uninstalling.
+      - name: Restore stable debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: manga-downloader-debug-signing-key-v1
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
