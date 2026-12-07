@@ -88,8 +88,9 @@ class MainActivity : AppCompatActivity() {
         addressBar.setOnEditorActionListener { _, _, _ -> loadAddress(); true }
 
         if (savedInstanceState == null) {
-            val savedTabs = getSharedPreferences("browser_tabs", MODE_PRIVATE)
-                .getString("tab_urls", null)
+            val tabPreferences = getSharedPreferences("browser_tabs", MODE_PRIVATE)
+            val savedActiveTab = tabPreferences.getInt("active_tab", 0)
+            val savedTabs = tabPreferences.getString("tab_urls", null)
             val urls = try {
                 if (savedTabs.isNullOrBlank()) emptyList()
                 else JSONArray(savedTabs).let { array ->
@@ -100,8 +101,7 @@ class MainActivity : AppCompatActivity() {
                 addTab("")
             } else {
                 urls.forEach { addTab(it) }
-                val selected = getSharedPreferences("browser_tabs", MODE_PRIVATE)
-                    .getInt("active_tab", 0).coerceIn(0, tabs.lastIndex)
+                val selected = savedActiveTab.coerceIn(0, tabs.lastIndex)
                 switchTab(tabs[selected])
             }
         } else {
