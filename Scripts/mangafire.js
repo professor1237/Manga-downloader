@@ -185,53 +185,130 @@ function mangafireF() {
     function getReaderImageUrls(chapterUrl) {
         return new Promise((resolve, reject) => {
             const iframe = document.createElement("iframe");
-            iframe.style.cssText = "display:none;width:0;height:0;border:0";
-            const timeout = setTimeout(() => finish(new Error("Timed out loading MangaFire chapter images")), 30000);
+            // Keep the frame laid out so loading="lazy" images can be triggered
+            // by scrolling. display:none prevents browsers from loading them.
+            iframe.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;opacity:0;pointer-events:none;z-index:-1;border:0";
+            const timeout = setTimeout(() => finish(new Error("Timed out loading MangaFire chapter images")), 60000);
             let observer = null;
-            let settleTimer = null;
+            let scanTimer = null;
+            let finished = false;
             let lastCount = 0;
+            const found = new Set();
 
             function finish(error, urls) {
+                if (finished) return;
+                finished = true;
                 clearTimeout(timeout);
-                clearTimeout(settleTimer);
+                clearTimeout(scanTimer);
                 if (observer) observer.disconnect();
-                window.removeEventListener("message", onMessage);
                 if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
                 if (error) reject(error);
                 else resolve(urls);
             }
 
-            // The chapter frame is same-origin; no cross-origin message bridge
-            // is needed to inspect the reader's image elements.
-            function collectWhenReady() {
-                let doc;
-                try { doc = iframe.contentDocument; } catch (error) { finish(error); return; }
-                if (!doc || !doc.documentElement) return;
-                const collect = () => {
-                    const images = Array.from(doc.querySelectorAll("img.reader-page__image"));
-                    const urls = images.map(img => img.currentSrc || img.src || img.getAttribute("src"))
-                        .filter(Boolean)
-                        .map(url => new URL(url, chapterUrl).href);
-                    if (urls.length > 0) {
-                        if (urls.length !== lastCount) {
-                            lastCount = urls.length;
-                            clearTimeout(settleTimer);
-                        }
-                        settleTimer = setTimeout(() => finish(null, urls), 1000);
+            function getImageUrl(img) {
+                const candidates = [
+                    img.currentSrc,
+                    img.getAttribute("src"),
+                    img.getAttribute("data-src"),
+                    img.getAttribute("data-lazy-src")
+                ];
+                for (const value of candidates) {
+                    if (value && !value.startsWith("data:") && !value.startsWith("blob:")) {
+                        try { return new URL(value, chapterUrl).href; } catch (error) {}
                     }
-                };
-                if (!observer) {
-                    observer = new MutationObserver(collect);
-                    observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
                 }
-                collect();
+                return "";
             }
 
-            function onMessage(event) {
-                // Intentionally no-op: retained only to ensure cleanup on all exits.
+            function collect(doc) {
+                const urls = [];
+                for (const img of doc.querySelectorAll("img.reader-page__image")) {
+                    const url = getImageUrl(img);
+                    if (url && !found.has(url)) {
+                        found.add(url);
+                        urls.push(url);
+                    }
+                }
+                return urls;
             }
 
-            iframe.addEventListener("load", collectWhenReady);
+            iframe.addEventListener("load", async () => {
+                let doc;
+                let frameWindow;
+                try {
+                    doc = iframe.contentDocument;
+                    frameWindow = iframe.contentWindow;
+                    if (!doc || !doc.documentElement || !frameWindow) {
+                        finish(new Error("Could not read MangaFire chapter frame"));
+                        return;
+                    }
+                } catch (error) {
+                    finish(error);
+                    return;
+                }
+
+                observer = new MutationObserver(() => {
+                    collect(doc);
+                });
+                observer.observe(doc.documentElement, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ["src", "data-src", "data-lazy-src"]
+                });
+
+                // Walk the reader from top to bottom. This triggers lazy-loaded
+                // page images and gives each image time to receive its real URL.
+                let stablePasses = 0;
+                let previousImageCount = -1;
+                let pass = 0;
+                while (!finished && pass++ < 12) {
+                    const images = Array.from(doc.querySelectorAll("img.reader-page__image"));
+                    for (const img of images) {
+                        if (finished) return;
+                        try {
+                            const top = img.getBoundingClientRect().top + frameWindow.scrollY;
+                            frameWindow.scrollTo(0, Math.max(0, top - 120));
+                            img.scrollIntoView({ block: "center" });
+                        } catch (error) {}
+                        await new Promise(r => setTimeout(r, 180));
+                        // Wait briefly for lazy loading to replace placeholders
+                        // and for the browser to start/finish the image request.
+                        const waitUntil = Date.now() + 5000;
+                        while (Date.now() < waitUntil && !finished) {
+                            const url = getImageUrl(img);
+                            if (url) {
+                                found.add(url);
+                                if (img.complete && img.naturalWidth > 0) break;
+                                if (!img.complete && img.getAttribute("src")) {
+                                    await new Promise(r => setTimeout(r, 120));
+                                    continue;
+                                }
+                            }
+                            await new Promise(r => setTimeout(r, 120));
+                        }
+                    }
+
+                    frameWindow.scrollTo(0, doc.documentElement.scrollHeight);
+                    await new Promise(r => setTimeout(r, 700));
+                    collect(doc);
+                    const count = doc.querySelectorAll("img.reader-page__image").length;
+                    if (count === previousImageCount && found.size === lastCount) stablePasses++;
+                    else stablePasses = 0;
+                    previousImageCount = count;
+                    lastCount = found.size;
+                    if (stablePasses >= 2) break;
+                }
+
+                const urls = collect(doc);
+                if (urls.length || found.size) {
+                    finish(null, Array.from(found));
+                } else {
+                    finish(new Error("No MangaFire reader images were found"));
+                }
+            });
+
             iframe.src = new URL(chapterUrl, window.location.href).href;
             document.body.appendChild(iframe);
         });
