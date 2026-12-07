@@ -506,6 +506,28 @@ async function embedImages(pdfButton,zipButton,type,half=false){
 }
 
 async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,progressBar){
+    if (window.MangaNativeBridge && typeof window.MangaNativeBridge.send === "function") {
+        const selected = Array.from(chapterList.selectedOptions);
+        if (!selected.length) return;
+        const nativeChapters = selected.map(ch => ({
+            title: String(ch.title || ch.value || "Chapter").slice(0, 120),
+            referrer: String(ch.ref || location.href),
+            urls: Array.from(ch.imgs || []).map(u => String(u))
+        }));
+        const mode = type === 2 ? 2 : (type === 3 ? 3 : 1);
+        pdfButtonBatch.disabled = true; zipButtonBatch.disabled = true; chapterList.disabled = true;
+        progressBar.style.display = "block"; progressBar.textContent = "Queuing native background download…";
+        try {
+            await window.MangaNativeBridge.send("enqueueBatch", {mode: mode, chapters: nativeChapters});
+            progressBar.textContent = "Queued — continues in background"; progressBar.style.width = "100%";
+        } catch (error) {
+            alert("Could not start background download: " + error.message);
+            pdfButtonBatch.disabled = false; zipButtonBatch.disabled = false; chapterList.disabled = false;
+            progressBar.style.display = "none";
+        }
+        return;
+    }
+
     // PDF batch downloads are intentionally merged into ONE PDF.
     // ZIP downloads keep the original one-file-per-chapter behavior.
     if(type === 1){
