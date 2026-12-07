@@ -503,6 +503,27 @@ async function embedImages(pdfButton, zipButton, type, half = false) {
 }
 
 async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,progressBar){
+    // Android owns the batch once queued; do not also run the WebView pipeline.
+    if (window.MangaNativeBridge && typeof window.MangaNativeBridge.send === "function") {
+        if (pdfButtonBatch.down || pdfButtonBatch.starting) return;
+        pdfButtonBatch.starting = true;
+        const selected = Array.from(chapterList.selectedOptions);
+        if (!selected.length) { pdfButtonBatch.starting = false; alert("Select at least one chapter."); return; }
+        if (type === 1) selected.sort((a,b) => naturalChapterCompare(a.value,b.value));
+        const chapters = selected.map(ch => ({title:String(ch.value || ch.textContent || "Chapter"),referrer:String(ch.ref || location.href),urls:Array.from(ch.imgs || []).map(String)}));
+        try {
+            await window.MangaNativeBridge.send("enqueueBatch", {mode:type,chapters});
+            pdfButtonBatch.down = zipButtonBatch.down = true;
+            pdfButtonBatch.disabled = zipButtonBatch.disabled = true;
+            chapterList.disabled = true;
+            progressBar.style.display = "block";
+            progressBar.style.width = "0%";
+            progressBar.textContent = "Queued — Android will continue in the background";
+            alert("Download queued. Android will continue it in the background.");
+        } catch (error) { console.error("Native queue failed",error); alert("Could not queue download: "+(error?.message || error)); }
+        finally { pdfButtonBatch.starting = false; }
+        return;
+    }
     // Lock synchronously before awaiting the native bridge so rapid double taps
     // cannot create duplicate foreground-service sessions.
     if (pdfButtonBatch.down || pdfButtonBatch.starting) return;

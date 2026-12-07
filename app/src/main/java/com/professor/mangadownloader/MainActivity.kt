@@ -230,13 +230,25 @@ class MainActivity : AppCompatActivity() {
                                     val jobId = java.util.UUID.randomUUID().toString()
                                     val chapters = req.optJSONArray("chapters") ?: throw IllegalArgumentException("No chapters selected")
                                     require(chapters.length() in 1..500) { "Select between 1 and 500 chapters" }
-                                    val job = JSONObject().put("mode", req.optInt("mode", 1))
-                                        .put("userAgent", view.settings.userAgentString).put("chapters", chapters)
-                                    val dir = java.io.File(filesDir, "background_jobs").apply { mkdirs() }
-                                    java.io.File(dir, jobId + ".json").writeText(job.toString())
+                                    val mode = req.optInt("mode", 1)
+                                    require(mode in 1..3) { "Unsupported batch mode" }
+                                    var totalImages = 0
+                                    for (index in 0 until chapters.length()) {
+                                        val urls = chapters.getJSONObject(index).optJSONArray("urls") ?: throw IllegalArgumentException("Missing chapter images")
+                                        require(urls.length() in 1..10000) { "Invalid chapter image count" }
+                                        totalImages += urls.length()
+                                        require(totalImages <= 50000) { "Batch too large; select fewer chapters" }
+                                    }
+                                    val payload = JSONObject().put("mode", mode).put("userAgent", view.settings.userAgentString).put("chapters", chapters).toString()
+                                    kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                                        MangaDatabase.get(this@MainActivity).jobs().insert(DownloadJobEntity(jobId, payload, "queued", totalImages = totalImages))
+                                    }
                                     val work = androidx.work.OneTimeWorkRequestBuilder<MangaDownloadWorker>()
-                                        .setInputData(androidx.work.workDataOf("jobId" to jobId)).addTag("manga-download").build()
-                                    androidx.work.WorkManager.getInstance(this@MainActivity).enqueue(work)
+                                        .setInputData(androidx.work.workDataOf("jobId" to jobId))
+                                        .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, java.util.concurrent.TimeUnit.SECONDS)
+                                        .addTag("manga-download").build()
+                                    androidx.work.WorkManager.getInstance(this@MainActivity)
+                                        .enqueueUniqueWork("manga-download-" + jobId, androidx.work.ExistingWorkPolicy.KEEP, work)
                                     replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).put("value", jobId).toString())
                                 } catch (error: Exception) {
                                     replyProxy.postMessage(JSONObject().put("id", id).put("ok", false).put("error", error.message ?: "Unable to queue").toString())
