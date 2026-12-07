@@ -503,10 +503,13 @@ async function embedImages(pdfButton, zipButton, type, half = false) {
 }
 
 async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,progressBar){
-    // Ignore duplicate taps before opening another foreground download session.
-    if (pdfButtonBatch.down) return;
+    // Lock synchronously before awaiting the native bridge so rapid double taps
+    // cannot create duplicate foreground-service sessions.
+    if (pdfButtonBatch.down || pdfButtonBatch.starting) return;
+    pdfButtonBatch.starting = true;
     await startNativeDownload(type === 1 ? "Preparing combined manga PDF" :
         type === 3 ? "Downloading separate chapter PDFs" : "Downloading chapter ZIP files");
+    pdfButtonBatch.starting = false;
     // PDF batch downloads are intentionally merged into ONE PDF.
     // ZIP downloads keep the original one-file-per-chapter behavior.
     if(type === 1){
