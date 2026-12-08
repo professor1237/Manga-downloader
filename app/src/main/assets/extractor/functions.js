@@ -253,7 +253,7 @@ async function fetchText(url, ref) {
 const PDF_MAX_PAGE_HEIGHT = 14000;
 // Slightly overlap adjacent source images to prevent PDF viewers showing
 // thin horizontal hairline gaps where two image edges meet.
-const PDF_IMAGE_SEAM_OVERLAP = 2;
+const PDF_IMAGE_SEAM_OVERLAP = 8;
 function createPdfStacker(pdfDoc) {
     let pending = [];
     let height = 0;
