@@ -346,6 +346,22 @@ async function templateF(funcs, groupNames=null) {
         rangeRow.appendChild(clearButton);
         floatDivContent.appendChild(rangeRow);
 
+        // Reverse the visible chapter order without changing each option's
+        // source-button index, which is required for image preparation.
+        let reverseOrderButton = document.createElement("button");
+        reverseOrderButton.type = "button";
+        reverseOrderButton.textContent = "Reverse chapter order";
+        reverseOrderButton.style.margin = "0 0 6px 0";
+        let isReversed = false;
+        reverseOrderButton.addEventListener("click", function() {
+            Array.from(floatDivChapterList.options).reverse().forEach(option => {
+                floatDivChapterList.appendChild(option);
+            });
+            isReversed = !isReversed;
+            reverseOrderButton.textContent = isReversed ? "Restore chapter order" : "Reverse chapter order";
+        });
+        floatDivContent.appendChild(reverseOrderButton);
+
         floatDivContent.appendChild(floatDivChapterList);
 
         async function getBatchImages(pdfButtonBatch, zipButtonBatch, options, progressBar, group) {
