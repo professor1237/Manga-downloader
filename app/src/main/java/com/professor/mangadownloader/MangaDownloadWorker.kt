@@ -52,6 +52,9 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         private const val MAX_IMAGE_BYTES = 32 * 1024 * 1024
         private const val PDF_PAGE_WIDTH = 1000
         private const val MAX_DECODE_PIXELS = 10_000_000L
+        // One page that hits a rate limit or a dropped connection is retried on its own.
+        // Failing the whole job here would hand it to WorkManager, which waits 30 s or more.
+        private const val PAGE_ATTEMPTS = 4
     }
 
     private var activeNotificationId = NOTIFY
@@ -91,10 +94,17 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
             showProgress(notification("Preparing download", record.completedImages, total))
             // Reconcile durable page files after a process stop. A page may have
             // finished writing just before the last batched Room progress update.
-            var done = maxOf(
-                record.completedImages,
-                root.walkTopDown().count { it.isFile && it.extension == "img" }
-            )
+            // Count progress from the pages that exist on disk plus the pages of chapters
+            // already finished (or skipped) before this attempt. The stored counter can be
+            // behind (batched writes) or ahead (cache deleted after a failure), which made
+            // resumed jobs jump to "Building file" while pages were still downloading.
+            val resumeChapter = if (mode == 1) 0 else record.chapterIndex.coerceIn(0, chapters.length())
+            var finishedPages = 0
+            for (index in 0 until resumeChapter) {
+                finishedPages += chapters.getJSONObject(index).optJSONArray("urls")?.length() ?: 0
+            }
+            var done = (finishedPages + root.walkTopDown().count { it.isFile && it.extension == "img" })
+                .coerceAtMost(total)
 
             if (mode == 1) {
                 // A combined PDF needs all chapters before it can be finalized.
@@ -258,9 +268,24 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                         val part = File(folder, "$pageIndex.part")
                         try {
                             val imageUrl = urls.getString(pageIndex)
-                            waitForRateLimit(imageUrl, rateLimit)
-                            active()
-                            fetch(imageUrl, referrer, userAgent, part)
+                            var attempt = 0
+                            while (true) {
+                                waitForRateLimit(imageUrl, rateLimit)
+                                active()
+                                try {
+                                    fetch(imageUrl, referrer, userAgent, part)
+                                    break
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: IOException) {
+                                    attempt++
+                                    if (attempt >= PAGE_ATTEMPTS) throw error
+                                    val backoff = (error as? TransientImageException)?.retryAfterMs
+                                        ?: (700L shl (attempt - 1))
+                                    // Slow every request to this host, not just this page.
+                                    delayHost(imageUrl, backoff.coerceIn(500L, 30_000L))
+                                }
+                            }
                             if (imageExtension(part) == ".img") {
                                 throw IllegalStateException("Server did not return a recognized image page")
                             }
@@ -337,6 +362,15 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
         if (wait > 0) delay(wait)
     }
 
+    // Push this host's next request slot back so every parallel page backs off together.
+    private suspend fun delayHost(rawUrl: String, ms: Long) {
+        val host = try { URL(rawUrl).host.lowercase() } catch (_: Exception) { return }
+        rateLimitLock.withLock {
+            val now = SystemClock.elapsedRealtime()
+            nextRequestAt[host] = maxOf(nextRequestAt[host] ?: now, now + ms)
+        }
+    }
+
     private fun active() {
         if (isStopped) throw CancellationException("Download stopped")
     }
@@ -393,9 +427,10 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
                     continue
                 }
                 if (status == 408 || status == 429 || status >= 500) {
-                    connection.getHeaderField("Retry-After")?.toLongOrNull()
-                        ?.coerceIn(1, 60)?.let { Thread.sleep(it * 1000) }
-                    throw IOException("Temporary image server response HTTP $status")
+                    // Do not sleep on this thread; the caller waits and retries this page.
+                    val retryAfterMs = connection.getHeaderField("Retry-After")?.toLongOrNull()
+                        ?.coerceIn(1, 60)?.times(1000)
+                    throw TransientImageException("Temporary image server response HTTP $status", retryAfterMs)
                 }
                 if (status !in 200..299) {
                     throw IllegalStateException("Image server returned HTTP $status")
@@ -695,3 +730,6 @@ class MangaDownloadWorker(context: Context, parameters: WorkerParameters) :
     private fun safe(value: String) =
         value.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(80).ifBlank { "Chapter" }
 }
+
+/** A rate-limit or server hiccup for one image; [retryAfterMs] comes from Retry-After when sent. */
+private class TransientImageException(message: String, val retryAfterMs: Long?) : IOException(message)

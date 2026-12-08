@@ -49,6 +49,11 @@ class MainActivity : AppCompatActivity() {
     private var nextTabId = 1
     private val bridgeExecutor = Executors.newFixedThreadPool(4)
     private val uiHandler = Handler(Looper.getMainLooper())
+    // A chapter scan runs inside the page, and the page stops rendering (so lazy-loaded
+    // images stop appearing) as soon as the screen turns off. Keep it on while scanning.
+    private val releaseScreenLock = Runnable {
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
 
     private val supportedDomains = listOf(
         "mangakiss.org","toonily.com","toongod.org","manhuaplus.com","manhuaus.com",
@@ -422,6 +427,22 @@ class MainActivity : AppCompatActivity() {
                                         .put("error", error.message ?: "Unable to update download service").toString())
                                 }
                             }
+                            "scanActive" -> {
+                                val active = req.optBoolean("active", false)
+                                runOnUiThread {
+                                    uiHandler.removeCallbacks(releaseScreenLock)
+                                    if (active) {
+                                        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                        // Safety net if the page goes away without reporting back.
+                                        uiHandler.postDelayed(releaseScreenLock, 15 * 60 * 1000L)
+                                    } else {
+                                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                    }
+                                }
+                                try {
+                                    replyProxy.postMessage(JSONObject().put("id", id).put("ok", true).toString())
+                                } catch (_: Exception) { }
+                            }
                             "fetchText", "fetchImage", "saveBegin", "saveChunk", "saveEnd", "saveAbort" -> {
                                 // Capture WebView-only values on the UI thread before dispatching work.
                                 val userAgent = view.settings.userAgentString
@@ -518,6 +539,11 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                if (activeTab === tab) {
+                    // A new page load ends any scan that was running in the old page.
+                    uiHandler.removeCallbacks(releaseScreenLock)
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
                 tab.injectedUrl = null
                 tab.host = try { Uri.parse(url).host?.lowercase() } catch (_: Exception) { null }
                 tab.url = url
