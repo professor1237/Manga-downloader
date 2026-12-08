@@ -254,6 +254,28 @@ async function templateF(funcs, groupNames=null) {
         floatCloseButton.innerHTML = "&times;";
 
         floatDivContent.appendChild(floatCloseButton);
+        const batchStyle = document.createElement("style");
+        batchStyle.textContent = `
+            #md-floatDiv-download .md-batch-range { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:10px 0; padding:10px; border:1px solid #cbd5e1; border-radius:10px; background:#f8fafc; }
+            #md-floatDiv-download .md-batch-range label { color:#1e293b; font-size:13px; font-weight:700; }
+            #md-floatDiv-download .md-batch-range input { box-sizing:border-box; width:76px; min-height:38px; padding:7px 9px; border:1px solid #94a3b8; border-radius:7px; background:#fff; color:#0f172a; font-size:14px; }
+            #md-floatDiv-download .md-tool-btn { min-height:38px; padding:8px 12px; border:1px solid transparent; border-radius:8px; color:#fff; font-size:13px; font-weight:700; line-height:1.2; box-shadow:0 1px 2px rgba(15,23,42,.16); cursor:pointer; }
+            #md-floatDiv-download .md-tool-btn:active { transform:translateY(1px); filter:brightness(.92); }
+            #md-floatDiv-download .md-tool-range { background:#2563eb; border-color:#1d4ed8; }
+            #md-floatDiv-download .md-tool-all { background:#15803d; border-color:#166534; }
+            #md-floatDiv-download .md-tool-clear { background:#64748b; border-color:#475569; }
+            #md-floatDiv-download .md-tool-reverse { background:#7c3aed; border-color:#6d28d9; margin:0 0 7px; }
+            #md-floatDiv-download #md-float-chapter-list { box-sizing:border-box; width:100%; max-width:100%; min-height:260px; padding:7px; border:2px solid #64748b; border-radius:9px; background:#fff; color:#0f172a; font-size:14px; }
+            #md-floatDiv-download #md-float-chapter-list option { padding:3px 5px; }
+            #md-floatDiv-download .md-download-button { border:1px solid #4338ca; border-radius:8px; padding:9px 12px; margin:3px 4px 3px 0; font-weight:700; }
+            @media (prefers-color-scheme: dark) {
+                #md-floatDiv-download .md-batch-range { background:#1e293b; border-color:#475569; }
+                #md-floatDiv-download .md-batch-range label { color:#e2e8f0; }
+                #md-floatDiv-download .md-batch-range input { background:#0f172a; border-color:#64748b; color:#f8fafc; }
+                #md-floatDiv-download #md-float-chapter-list { background:#111827; color:#f8fafc; border-color:#94a3b8; }
+            }
+        `;
+        floatDivContent.appendChild(batchStyle);
         floatDiv.appendChild(floatDivContent);
         document.body.appendChild(floatDiv);
 
@@ -287,24 +309,31 @@ async function templateF(funcs, groupNames=null) {
 
         // quick range selection: type "from" and "to" chapter numbers
         let rangeRow = document.createElement("div");
-        rangeRow.style.margin = "6px 0";
-        function makeRangeInput(placeholder) {
+        rangeRow.className = "md-batch-range";
+        function makeRangeInput(placeholder, labelText) {
+            let wrap = document.createElement("label");
+            wrap.textContent = labelText + " ";
             let input = document.createElement("input");
             input.type = "number";
             input.placeholder = placeholder;
-            input.style.width = "70px";
-            input.style.margin = "0 4px";
+            input.setAttribute("aria-label", labelText + " chapter number");
+            wrap.appendChild(input);
+            rangeRow.appendChild(wrap);
             return input;
         }
-        let rangeFrom = makeRangeInput("from");
-        let rangeTo = makeRangeInput("to");
+        let rangeFrom = makeRangeInput("e.g. 10", "From");
+        let rangeTo = makeRangeInput("e.g. 20", "To");
         let rangeButton = document.createElement("button");
+        rangeButton.type = "button";
+        rangeButton.className = "md-tool-btn md-tool-range";
         rangeButton.textContent = "Select range";
-        rangeButton.style.marginRight = "6px";
         let allButton = document.createElement("button");
+        allButton.type = "button";
+        allButton.className = "md-tool-btn md-tool-all";
         allButton.textContent = "Select all";
-        allButton.style.marginRight = "6px";
         let clearButton = document.createElement("button");
+        clearButton.type = "button";
+        clearButton.className = "md-tool-btn md-tool-clear";
         clearButton.textContent = "Clear";
         function chapterNumber(text) {
             let m = text.match(/(?:chapter|ch\.?|episode|ep\.?)\s*(\d+(?:\.\d+)?)/i) ||
@@ -337,10 +366,6 @@ async function templateF(funcs, groupNames=null) {
                 option.selected = false;
             }
         });
-        rangeRow.appendChild(document.createTextNode("Chapters"));
-        rangeRow.appendChild(rangeFrom);
-        rangeRow.appendChild(document.createTextNode("to"));
-        rangeRow.appendChild(rangeTo);
         rangeRow.appendChild(rangeButton);
         rangeRow.appendChild(allButton);
         rangeRow.appendChild(clearButton);
@@ -351,7 +376,7 @@ async function templateF(funcs, groupNames=null) {
         let reverseOrderButton = document.createElement("button");
         reverseOrderButton.type = "button";
         reverseOrderButton.textContent = "Reverse chapter order";
-        reverseOrderButton.style.margin = "0 0 6px 0";
+        reverseOrderButton.className = "md-tool-btn md-tool-reverse";
         let isReversed = false;
         reverseOrderButton.addEventListener("click", function() {
             Array.from(floatDivChapterList.options).reverse().forEach(option => {
