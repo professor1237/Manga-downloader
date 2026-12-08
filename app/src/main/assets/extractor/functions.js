@@ -251,6 +251,9 @@ async function fetchText(url, ref) {
 // chapter is scaled down uniformly (same pixels, just smaller page units) to
 // fit. Viewers fit the page to the window width, so it looks the same.
 const PDF_MAX_PAGE_HEIGHT = 14000;
+// Slightly overlap adjacent source images to prevent PDF viewers showing
+// thin horizontal hairline gaps where two image edges meet.
+const PDF_IMAGE_SEAM_OVERLAP = 2;
 function createPdfStacker(pdfDoc) {
     let pending = [];
     let height = 0;
@@ -259,15 +262,22 @@ function createPdfStacker(pdfDoc) {
         if (pending.length === 0) {
             return;
         }
-        const scale = Math.min(1, PDF_MAX_PAGE_HEIGHT / height);
+        const scale = Math.min(1, (PDF_MAX_PAGE_HEIGHT - PDF_IMAGE_SEAM_OVERLAP) / height);
         const pageW = width * scale;
-        const pageH = height * scale;
+        const pageH = height * scale + PDF_IMAGE_SEAM_OVERLAP;
         const page = pdfDoc.addPage([pageW, pageH]);
         let y = pageH;
-        for (const item of pending) {
+        for (let i = 0; i < pending.length; i++) {
+            const item = pending[i];
             const h = item.h * scale;
             y -= h;
-            page.drawImage(item.image, { x: 0, y: y, width: pageW, height: h });
+            const overlap = i === 0 ? 0 : PDF_IMAGE_SEAM_OVERLAP;
+            page.drawImage(item.image, {
+                x: 0,
+                y: y - overlap,
+                width: pageW,
+                height: h + overlap
+            });
         }
         pending = [];
         height = 0;
