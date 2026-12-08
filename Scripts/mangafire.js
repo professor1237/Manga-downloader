@@ -215,7 +215,7 @@ function mangafireF() {
     // Current MangaFire reader pages render their page images in the DOM.
     // Read those images from a same-origin hidden chapter frame instead of
     // relying on the older postMessage image-list endpoint.
-    function getReaderImageUrls(chapterUrl) {
+    function getReaderImageUrls(chapterUrl, reportProgress) {
         return new Promise((resolve, reject) => {
             const iframe = document.createElement("iframe");
             // Keep a real viewport so IntersectionObserver and native lazy-loading work.
@@ -263,6 +263,10 @@ function mangafireF() {
                     const key = Number.isFinite(index) ? index + 1 : (altMatch ? Number(altMatch[1]) : pages.size + 1);
                     pages.set(key, url);
                 }
+                if (reportProgress) {
+                    const denominator = expectedCount > 0 ? expectedCount : pageNodes.length;
+                    reportProgress(denominator > 0 ? Math.min(0.99, pages.size / denominator) : 0);
+                }
             }
 
             iframe.addEventListener("load", async () => {
@@ -294,21 +298,23 @@ function mangafireF() {
                 let previousHeight = -1;
                 let previousLoadedCount = -1;
                 let steps = 0;
-                while (!finished && steps++ < 700) {
+                while (!finished && steps++ < 400) {
                     collect(doc);
                     if (expectedCount > 0 && pages.size >= expectedCount) break;
 
                     const viewport = Math.max(400, win.innerHeight || 800);
                     const height = Math.max(doc.documentElement.scrollHeight, doc.body ? doc.body.scrollHeight : 0);
                     const currentY = win.scrollY || doc.documentElement.scrollTop || 0;
-                    const nextY = Math.min(currentY + Math.floor(viewport * 0.8), Math.max(0, height - viewport));
+                    // A larger overlap still triggers the reader's near-viewport lazy loader,
+                    // while avoiding hundreds of tiny scroll steps on long chapters.
+                    const nextY = Math.min(currentY + Math.floor(viewport * 1.15), Math.max(0, height - viewport));
                     win.scrollTo(0, nextY);
-                    await wait(300);
+                    await wait(180);
                     collect(doc);
 
                     const atBottom = nextY >= Math.max(0, height - viewport - 8);
                     if (atBottom) {
-                        await wait(1200);
+                        await wait(500);
                         collect(doc);
                         const newHeight = Math.max(doc.documentElement.scrollHeight, doc.body ? doc.body.scrollHeight : 0);
                         if (newHeight === previousHeight && pages.size === previousLoadedCount) stableBottomPasses++;
@@ -316,10 +322,10 @@ function mangafireF() {
                         previousHeight = newHeight;
                         previousLoadedCount = pages.size;
                         if (expectedCount > 0 && pages.size >= expectedCount) break;
-                        if (stableBottomPasses >= 5) break;
+                        if (stableBottomPasses >= 2) break;
                         // Revisit the top once in case the reader only loads
                         // images in a narrow proximity window.
-                        if (stableBottomPasses === 2) win.scrollTo(0, 0);
+                        if (stableBottomPasses === 1) win.scrollTo(0, 0);
                     }
                 }
 
@@ -341,7 +347,7 @@ function mangafireF() {
     }
     templateFuncs.getChapterImageUrls = function(chapterUrl, buttonGroup, reportProgress) {
         reportProgress(0);
-        return getReaderImageUrls(chapterUrl).then((urls) => {
+        return getReaderImageUrls(chapterUrl, reportProgress).then((urls) => {
             reportProgress(1);
             return urls;
         });
