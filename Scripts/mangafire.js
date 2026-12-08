@@ -404,15 +404,15 @@ function mangafireF() {
                         if (currentY >= maxY - 8) {
                             // At the bottom: let late images land, and leave once
                             // the layout has stopped growing.
-                            await wait(250);
+                            await wait(180);
                             collect(doc);
                             if (docHeight() === height) return;
                             continue;
                         }
                         // A larger overlap still triggers the reader's near-viewport
                         // lazy loader, while avoiding hundreds of tiny scroll steps.
-                        win.scrollTo(0, Math.min(currentY + Math.floor(viewport * 1.15), maxY));
-                        await wait(150);
+                        win.scrollTo(0, Math.min(currentY + Math.floor(viewport * 1.3), maxY));
+                        await wait(110);
                     }
                 }
 
@@ -448,8 +448,8 @@ function mangafireF() {
                                 const ratio = (key - 1) / Math.max(1, expectedCount);
                                 win.scrollTo(0, Math.max(0, Math.floor(ratio * docHeight()) - 100));
                             }
-                            const hardLimit = Date.now() + 8000;
-                            let deadline = Date.now() + 1500;
+                            const hardLimit = Date.now() + 2500;
+                            let deadline = Date.now() + 400;
                             while (!stale() && Date.now() < Math.min(deadline, hardLimit)) {
                                 await wait(100);
                                 collect(doc);
