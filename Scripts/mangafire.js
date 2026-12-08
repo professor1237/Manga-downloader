@@ -183,7 +183,7 @@ function mangafireF() {
         const chapterNumber = (link) => {
             const label = link.querySelector(".chapter__label");
             const title = (label ? label.textContent : link.textContent).trim();
-            const match = title.match(/(?:ch(?:apter)?\\.?\\s*)?(\\d+(?:\\.\\d+)?)/i);
+            const match = title.match(/(?:ch(?:apter)?\.?\s*)?(\d+(?:\.\d+)?)/i);
             return match ? Number(match[1]) : Number.NEGATIVE_INFINITY;
         };
         return sourceRows.slice().sort((a, b) => chapterNumber(b) - chapterNumber(a));
