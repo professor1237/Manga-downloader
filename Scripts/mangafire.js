@@ -1,6 +1,24 @@
 function mangafireF() {
     let templateFuncs = {};
     let isChapterList = false;
+    let chapterObserver = null;
+
+    // Prefer the number after "Chapter"/"Ch." so labels such as
+    // "Vol 3 Chapter 21" sort by chapter 21, not volume 3. Falls back to the
+    // first number, and sorts unnumbered rows last.
+    function parseChapterNumber(title) {
+        const text = String(title || "");
+        const chapterMatch = text.match(/\b(?:chapter|chap|ch)\.?\s*(\d+(?:\.\d+)?)/i);
+        if (chapterMatch) return Number(chapterMatch[1]);
+        const anyMatch = text.match(/(\d+(?:\.\d+)?)/);
+        return anyMatch ? Number(anyMatch[1]) : Number.NEGATIVE_INFINITY;
+    }
+
+    // Descending order; avoids NaN when both rows have no number.
+    function compareChapterNumbersDesc(a, b) {
+        if (a === b) return 0;
+        return b - a;
+    }
 
     function getChapterList() {
         const firstChapter = document.querySelector(".chapter a.chapter__num");
@@ -69,10 +87,9 @@ function mangafireF() {
             while (activePage() !== "1" && guard++ < 200) {
                 const first = Array.from(document.querySelectorAll("nav.pagination button.pagination__page"))
                     .find(button => button.textContent.trim() === "1");
-                if (first) {
-                    await clickAndWaitForPage(first);
-                    continue;
-                }
+                // If clicking "1" did not change the page, fall through to the
+                // Previous button instead of re-clicking (and waiting 10s) forever.
+                if (first && await clickAndWaitForPage(first)) continue;
                 const previous = document.querySelector("nav.pagination button[aria-label='Previous page']");
                 if (!previous || previous.disabled || previous.getAttribute("aria-disabled") === "true") break;
                 if (!await clickAndWaitForPage(previous)) break;
@@ -104,11 +121,8 @@ function mangafireF() {
         holder = document.createElement("div");
         holder.id = "md-mangafire-all-chapters";
         holder.style.cssText = "position:absolute;left:-100000px;top:0;width:1px;height:1px;overflow:hidden";
-        const chapterNumber = (title) => {
-            const match = title.match(/(?:ch(?:apter)?\.?\s*)?(\d+(?:\.\d+)?)/i);
-            return match ? Number(match[1]) : Number.NEGATIVE_INFINITY;
-        };
-        const sortedChapters = Array.from(all.values()).sort((a, b) => chapterNumber(b.title) - chapterNumber(a.title));
+        const sortedChapters = Array.from(all.values()).sort((a, b) =>
+            compareChapterNumbersDesc(parseChapterNumber(a.title), parseChapterNumber(b.title)));
         for (const item of sortedChapters) {
             const row = document.createElement("div");
             row.className = "chapter";
@@ -136,6 +150,7 @@ function mangafireF() {
         const batchButton = document.querySelector("button#md-batch-download-button");
         if (batchButton) batchButton.classList.add("md-download-button");
 
+        if (chapterObserver) chapterObserver.disconnect();
         const observer = new MutationObserver((records) => {
             let changed = false;
             let removed = false;
@@ -172,6 +187,7 @@ function mangafireF() {
                 );
             }
         });
+        chapterObserver = observer;
         if (chapterList) observer.observe(chapterList, { childList: true, subtree: true });
         const collectedRows = Array.from(document.querySelectorAll("#md-mangafire-all-chapters a.chapter__num"));
         // Once the complete paginated collection exists, use it exclusively.
@@ -182,11 +198,9 @@ function mangafireF() {
             : Array.from(document.querySelectorAll(".chapters__list .chapter a.chapter__num, .chapter a.chapter__num"));
         const chapterNumber = (link) => {
             const label = link.querySelector(".chapter__label");
-            const title = (label ? label.textContent : link.textContent).trim();
-            const match = title.match(/(?:ch(?:apter)?\.?\s*)?(\d+(?:\.\d+)?)/i);
-            return match ? Number(match[1]) : Number.NEGATIVE_INFINITY;
+            return parseChapterNumber((label ? label.textContent : link.textContent).trim());
         };
-        return sourceRows.slice().sort((a, b) => chapterNumber(b) - chapterNumber(a));
+        return sourceRows.slice().sort((a, b) => compareChapterNumbersDesc(chapterNumber(a), chapterNumber(b)));
     };
 
     templateFuncs.insertNote = function(note) {
@@ -250,6 +264,7 @@ function mangafireF() {
             const pending = new Map();
             const pageKeys = new WeakMap();
             let expectedCount = 0;
+            let countFromLabel = false;
             let bestCount = 0;
 
             function finish(error, urls) {
@@ -305,14 +320,18 @@ function mangafireF() {
             }
 
             function isComplete() {
-                return expectedCount > 0 && trustedUrls().size >= expectedCount;
+                // Without the reader's "of N" label the count is only the number of
+                // placeholders rendered so far, so never stop early on it.
+                return countFromLabel && expectedCount > 0 && trustedUrls().size >= expectedCount;
             }
 
             function collect(doc) {
                 const pageNodes = Array.from(doc.querySelectorAll(".reader-page"));
                 const progress = doc.querySelector(".reader-progress[aria-label]");
                 const progressMatch = progress && progress.getAttribute("aria-label").match(/\bof\s+(\d+)\b/i);
-                expectedCount = progressMatch ? Number(progressMatch[1]) : pageNodes.length;
+                const labelCount = progressMatch ? Number(progressMatch[1]) : 0;
+                countFromLabel = labelCount > 0;
+                expectedCount = countFromLabel ? labelCount : Math.max(expectedCount, pageNodes.length);
 
                 for (const page of pageNodes) {
                     const img = page.querySelector("img.reader-page__image");
