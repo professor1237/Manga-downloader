@@ -606,7 +606,6 @@ async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,p
         pdfButtonBatch.starting = true;
         const selected = Array.from(chapterList.selectedOptions);
         if (!selected.length) { pdfButtonBatch.starting = false; alert("Select at least one chapter."); return; }
-        if (type === 1) selected.sort((a,b) => naturalChapterCompare(a.value,b.value));
         const chapters = selected.map(ch => ({
             title:String(ch.value || ch.textContent || "Chapter"),
             referrer:String(ch.ref || location.href),
@@ -674,7 +673,7 @@ async function batchEmbedImages(pdfButtonBatch,zipButtonBatch,type,chapterList,p
     progressBar.currentImageNum = 0;
     progressBar.fetchedNum = 0;
     
-    for(let j=selectedChapters.length-1 ;j>=0;j--){
+    for(let j=0 ;j<selectedChapters.length;j++){
         let chapter = selectedChapters[j];
         let fun;
         // get referrer link to bypass anti hot-linking
@@ -737,13 +736,9 @@ async function batchCreateMergedPdf(pdfButtonBatch,zipButtonBatch,chapterList,pr
     pdfButtonBatch.down = true;
     zipButtonBatch.down = true;
 
-    // selectedOptions follows the order of the <option> elements, not the
-    // order in which the user selected them. Manga sites commonly list
-    // chapters newest-first (10, 9, 8 ...), so that could put chapters in
-    // the wrong order in the merged PDF. Sort selected chapters naturally
-    // by their displayed chapter/title number before adding pages.
+    // Respect the order currently displayed in the batch chapter list.
+    // The batch dialog lets the user reverse that order before downloading.
     const selectedChapters = Array.from(chapterList.selectedOptions);
-    selectedChapters.sort((a, b) => naturalChapterCompare(a.value, b.value));
 
     progressBar.style.display = "block";
     progressBar.style.width = "0%";
